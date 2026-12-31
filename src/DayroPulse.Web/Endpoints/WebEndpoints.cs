@@ -1,38 +1,92 @@
 using System.Security.Claims;
 using System.Text;
+using DayroPulse.Application.Security;
 using DayroPulse.Core.Configuration;
 using DayroPulse.Core.Entities;
 using DayroPulse.Core.Interfaces;
 using DayroPulse.Core.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 
 namespace DayroPulse.Web.Endpoints;
 
 /// <summary>
-/// Maps HTTP authentication endpoints (Sign Up with optional Join Code, Sign In, Sign Out),
+/// Maps HTTP authentication endpoints (Sign Up with Join Code or Auto-Randomized New Group, Sign In, Sign Out),
 /// CSV / Owner JSON backup exports, and feature-flagged external AI agent endpoints.
 /// </summary>
 public static class WebEndpoints
 {
+    public const string SignupJoinCodePurpose = "DayroPulse.SignupJoinCode.v1";
+
     public static void MapDayroPulseEndpoints(this WebApplication app)
     {
-        app.MapPost("/auth/signup", async (HttpContext http, IAccountService accountService) =>
+        app.MapPost("/auth/signup", async (
+            HttpContext http,
+            IAccountService accountService,
+            IDataProtectionProvider dataProtection) =>
         {
             var form = await http.Request.ReadFormAsync(http.RequestAborted);
+            var groupMode = form["groupMode"].ToString().Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(groupMode)) groupMode = "join";
+
+            string? joinCode = null;
+            string? createGroupName = null;
+            string? createGroupDesc = null;
+            string? verifiedGeneratedCode = null;
+
+            if (groupMode == "create")
+            {
+                createGroupName = form["createGroupName"].ToString().Trim();
+                createGroupDesc = form["createGroupDescription"].ToString().Trim();
+
+                if (string.IsNullOrWhiteSpace(createGroupName) || createGroupName.Length < 2)
+                {
+                    return Results.Redirect($"/signup?mode=create&error={Uri.EscapeDataString("Please enter a Group Name (at least 2 characters).")}");
+                }
+
+                // Only accept a preview code if it was cryptographically signed by our server randomizer;
+                // if missing, tampered, or expired, AccountService generates a fresh random code server-side.
+                var signedToken = form["generatedCodeToken"].ToString();
+                if (!string.IsNullOrWhiteSpace(signedToken))
+                {
+                    try
+                    {
+                        var protector = dataProtection.CreateProtector(SignupJoinCodePurpose).ToTimeLimitedDataProtector();
+                        var candidate = protector.Unprotect(signedToken);
+                        if (TokenCrypto.IsValidGeneratedJoinCode(candidate))
+                            verifiedGeneratedCode = candidate;
+                    }
+                    catch
+                    {
+                        // Expired or tampered token -> ignore and fall back to fresh server randomizer
+                    }
+                }
+            }
+            else if (groupMode == "join")
+            {
+                var rawJoin = form["joinCode"].ToString();
+                if (!string.IsNullOrWhiteSpace(rawJoin))
+                    joinCode = TokenCrypto.NormalizeJoinCode(rawJoin);
+            }
+
             var req = new SignUpRequest(
                 form["displayName"].ToString(),
                 form["username"].ToString(),
                 form["email"].ToString(),
                 form["password"].ToString(),
-                form["joinCode"].ToString());
+                joinCode,
+                createGroupName,
+                createGroupDesc,
+                verifiedGeneratedCode);
 
             var res = await accountService.SignUpAsync(req, http.RequestAborted);
             if (!res.IsSuccess)
             {
-                var codeQ = string.IsNullOrWhiteSpace(req.JoinCode) ? "" : $"&code={Uri.EscapeDataString(req.JoinCode.Trim())}";
-                return Results.Redirect($"/signup?error={Uri.EscapeDataString(res.ErrorMessage ?? "Sign up failed")}{codeQ}");
+                var codeQ = string.IsNullOrWhiteSpace(joinCode) ? "" : $"&code={Uri.EscapeDataString(joinCode)}";
+                var modeQ = groupMode == "create" ? "&mode=create" : groupMode == "skip" ? "&mode=skip" : "";
+                return Results.Redirect($"/signup?error={Uri.EscapeDataString(res.ErrorMessage ?? "Sign up failed")}{modeQ}{codeQ}");
             }
 
             await SignInCookieAsync(http, res.Data.User);

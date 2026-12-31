@@ -115,8 +115,20 @@ else
                                         </button>
                                         @if (task.Status != WorkTaskStatus.Done && (_actor.IsAdminOrOwner || task.Assignees.Any(a => a.UserId == _actor.UserId)))
                                         {
-                                            <button type="button" class="dp-icon-btn" style="width:28px;height:28px;border-color:var(--dp-primary);" title="Advance stage" @onclick="@(() => AdvanceAsync(task))">
-                                                <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" />
+                                            var isAdvancing = _advancingTaskIds.Contains(task.Id);
+                                            <button type="button" class="dp-icon-btn @(isAdvancing ? "dp-btn-loading" : "")"
+                                                    style="width:28px;height:28px;border-color:var(--dp-primary);"
+                                                    title="Advance stage"
+                                                    disabled="@isAdvancing"
+                                                    @onclick="@(() => AdvanceAsync(task))">
+                                                @if (isAdvancing)
+                                                {
+                                                    <span class="dp-spinner dp-spinner-sm"></span>
+                                                }
+                                                else
+                                                {
+                                                    <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" />
+                                                }
                                             </button>
                                         }
                                     </div>
@@ -169,8 +181,18 @@ else
             <div class="pa-3 mb-4" style="border-radius:12px;border:1px dashed var(--dp-primary);background:var(--dp-surface-elevated);">
                 <div class="d-flex justify-space-between align-center mb-2">
                     <span class="dp-eyebrow" style="color:var(--dp-primary);">AI SMART AUTO-FILL (USES SHARED MEMORY)</span>
-                    <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(_aiBusy || !AiAssistant.IsAvailable)" OnClick="RunAutoFillAsync">
-                        @(_aiBusy ? "Filling..." : "Auto-Fill")
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(_aiBusy || _creatingTask || !AiAssistant.IsAvailable)" OnClick="RunAutoFillAsync">
+                        <span class="dp-inline-btn-content">
+                            @if (_aiBusy)
+                            {
+                                <span class="dp-spinner dp-spinner-sm"></span>
+                                <span>Filling...</span>
+                            }
+                            else
+                            {
+                                <span>Auto-Fill</span>
+                            }
+                        </span>
                     </MudButton>
                 </div>
                 <MudTextField @bind-Value="_aiPrompt" Placeholder="Paste a note or WhatsApp message..." Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Disabled="@(!AiAssistant.IsAvailable)" />
@@ -239,7 +261,19 @@ else
 
             <MudSwitch T="bool" @bind-Value="_newIsPrivate" Label="Private (Owner/Admins &amp; Assignees only)" Color="Color.Warning" Class="mb-4" />
 
-            <MudButton Class="dp-btn-primary" FullWidth="true" OnClick="CreateTaskAsync">Create &amp; Allocate Task &rarr;</MudButton>
+            <MudButton Class="dp-btn-primary" FullWidth="true" Disabled="@(_creatingTask || _aiBusy)" OnClick="CreateTaskAsync">
+                <span class="dp-inline-btn-content">
+                    @if (_creatingTask)
+                    {
+                        <span class="dp-spinner dp-spinner-sm"></span>
+                        <span>Creating Task...</span>
+                    }
+                    else
+                    {
+                        <span>Create &amp; Allocate Task &rarr;</span>
+                    }
+                </span>
+            </MudButton>
         </aside>
     }
 }
@@ -258,7 +292,8 @@ else
 
     private string _aiPrompt = string.Empty, _newTitle = string.Empty, _newDesc = string.Empty;
     private string? _aiReasoning;
-    private bool _aiBusy, _newIsPrivate;
+    private bool _aiBusy, _creatingTask, _newIsPrivate;
+    private readonly HashSet<Guid> _advancingTaskIds = [];
     private Guid? _newTrackId, _newCycleId;
     private TaskPriority _newPriority = TaskPriority.Medium;
     private int _newEffort = 3;
@@ -312,8 +347,9 @@ else
 
     private async Task RunAutoFillAsync()
     {
-        if (_actor is null) return;
+        if (_actor is null || _aiBusy) return;
         _aiBusy = true;
+        StateHasChanged();
         try
         {
             var res = await AiAssistant.AutoFillTaskFromTextAsync(_actor, _aiPrompt);
@@ -334,25 +370,36 @@ else
 
     private async Task CreateTaskAsync()
     {
-        if (_actor is null) return;
-        var res = await TaskService.CreateTaskAsync(_actor, new CreateTaskRequest(
-            _newTitle, _newDesc, _newPriority, _newEffort, _newDueDate, _newTrackId, _newCycleId, _newIsPrivate, _selectedAssignees.ToList()));
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        _newTitle = _newDesc = _aiPrompt = string.Empty;
-        _aiReasoning = null;
-        _selectedAssignees = new HashSet<Guid>();
-        _showCreateDrawer = false;
-        await LoadTasksAsync();
-        Snackbar.Add("Task created and allocated!", Severity.Success);
+        if (_actor is null || _creatingTask) return;
+        _creatingTask = true;
+        StateHasChanged();
+        try
+        {
+            var res = await TaskService.CreateTaskAsync(_actor, new CreateTaskRequest(
+                _newTitle, _newDesc, _newPriority, _newEffort, _newDueDate, _newTrackId, _newCycleId, _newIsPrivate, _selectedAssignees.ToList()));
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            _newTitle = _newDesc = _aiPrompt = string.Empty;
+            _aiReasoning = null;
+            _selectedAssignees = new HashSet<Guid>();
+            _showCreateDrawer = false;
+            await LoadTasksAsync();
+            Snackbar.Add("Task created and allocated!", Severity.Success);
+        }
+        finally { _creatingTask = false; }
     }
 
     private async Task AdvanceAsync(TaskDetailDto task)
     {
-        if (_actor is null) return;
-        var next = (WorkTaskStatus)Math.Min((int)WorkTaskStatus.Done, (int)task.Status + 1);
-        var res = await TaskService.UpdateStatusAsync(_actor, task.Id, next);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Blocked.", Severity.Warning); return; }
-        await LoadTasksAsync();
+        if (_actor is null || !_advancingTaskIds.Add(task.Id)) return;
+        StateHasChanged();
+        try
+        {
+            var next = (WorkTaskStatus)Math.Min((int)WorkTaskStatus.Done, (int)task.Status + 1);
+            var res = await TaskService.UpdateStatusAsync(_actor, task.Id, next);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Blocked.", Severity.Warning); return; }
+            await LoadTasksAsync();
+        }
+        finally { _advancingTaskIds.Remove(task.Id); }
     }
 
     private async Task CopyWhatsAppAsync(TaskDetailDto task)

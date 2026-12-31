@@ -27,6 +27,7 @@ public interface IAccountService
 
 public interface IGroupService
 {
+    Task<string> GenerateAvailableJoinCodeAsync(CancellationToken ct = default);
     Task<GroupQuotaStatusDto> GetQuotaStatusAsync(Guid userId, CancellationToken ct = default);
     Task<ServiceResult<UserGroupSummaryDto>> CreateGroupAsync(Guid userId, CreateGroupRequest request, CancellationToken ct = default);
     Task<ServiceResult<UserGroupSummaryDto>> JoinGroupByCodeAsync(Guid userId, string joinCode, CancellationToken ct = default);

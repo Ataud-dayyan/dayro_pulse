@@ -226,6 +226,59 @@ public sealed class DayroPulseTests(WebApplicationFactory<Program> factory) : IC
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/join/DP-TEST01")).StatusCode);
     }
 
+    [Fact]
+    public void JoinCode_Normalization_Handles_Bare_Full_And_InviteLinks()
+    {
+        Assert.Equal("DP-7K4M9Q", DayroPulse.Application.Security.TokenCrypto.NormalizeJoinCode("7k4m9q"));
+        Assert.Equal("DP-7K4M9Q", DayroPulse.Application.Security.TokenCrypto.NormalizeJoinCode("DP-7K4M9Q"));
+        Assert.Equal("DP-7K4M9Q", DayroPulse.Application.Security.TokenCrypto.NormalizeJoinCode("dp-7k4m9q"));
+        Assert.Equal("DP-7K4M9Q", DayroPulse.Application.Security.TokenCrypto.NormalizeJoinCode("https://dayro-pulse.onrender.com/join/DP-7K4M9Q"));
+        Assert.Equal("7K4M9Q", DayroPulse.Application.Security.TokenCrypto.StripJoinCodePrefix("https://dayro-pulse.onrender.com/join/DP-7K4M9Q"));
+        Assert.Equal(string.Empty, DayroPulse.Application.Security.TokenCrypto.NormalizeJoinCode("   "));
+        Assert.False(DayroPulse.Application.Security.TokenCrypto.IsValidGeneratedJoinCode("CUSTOM-123"));
+        Assert.True(DayroPulse.Application.Security.TokenCrypto.IsValidGeneratedJoinCode("DP-7K4M9Q"));
+    }
+
+    [Fact]
+    public async Task SignUp_CreateGroup_Uses_Randomized_Code_And_Allows_Prefixless_Join()
+    {
+        using var h = new DayroPulseHarness();
+
+        // Attempting to pass an invalid custom code is rejected & replaced with a server-randomized DP- code
+        var createdRes = await h.AccountService.SignUpAsync(new SignUpRequest(
+            "Founder One",
+            "founder1",
+            "founder1@dayro.test",
+            "Secret123",
+            JoinCode: null,
+            CreateGroupName: "Dayro Core",
+            CreateGroupDescription: "Launched right from signup",
+            VerifiedGeneratedJoinCode: "MY-CUSTOM-CODE"));
+
+        Assert.True(createdRes.IsSuccess);
+        Assert.NotNull(createdRes.Data.JoinedGroupId);
+
+        var ctx = await h.AccountService.BuildAccountContextAsync(createdRes.Data.User.Id);
+        Assert.NotNull(ctx);
+        var group = Assert.Single(ctx!.Groups);
+        Assert.Equal("Dayro Core", group.Name);
+        Assert.Equal(GroupRole.Owner, group.Role);
+        Assert.True(DayroPulse.Application.Security.TokenCrypto.IsValidGeneratedJoinCode(group.JoinCode));
+        Assert.NotEqual("MY-CUSTOM-CODE", group.JoinCode);
+
+        // Second user signs up passing ONLY the 6-char suffix without "DP-"
+        var suffixOnly = DayroPulse.Application.Security.TokenCrypto.StripJoinCodePrefix(group.JoinCode);
+        var joinedRes = await h.AccountService.SignUpAsync(new SignUpRequest(
+            "Member Two",
+            "member2",
+            "member2@dayro.test",
+            "Secret123",
+            JoinCode: suffixOnly));
+
+        Assert.True(joinedRes.IsSuccess);
+        Assert.Equal(group.GroupId, joinedRes.Data.JoinedGroupId);
+    }
+
     private sealed class CapturingChatClient(string reply) : IChatClient
     {
         public string LastSystemPrompt { get; private set; } = string.Empty;

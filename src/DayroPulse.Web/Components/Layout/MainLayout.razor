@@ -49,9 +49,17 @@
                                 @foreach (var g in _account.Groups)
                                 {
                                     <button type="button" class="dp-switcher-item @(g.GroupId == _account.ActiveGroupId ? "active" : "")"
+                                            disabled="@_switchingGroup"
                                             @onclick="@(() => SwitchGroupAsync(g.GroupId))">
                                         <span class="d-flex align-center gap-2">
-                                            <span style="@($"width:8px;height:8px;border-radius:50%;background:{g.AccentColor};")"></span>
+                                            @if (_switchingGroupId == g.GroupId)
+                                            {
+                                                <span class="dp-spinner dp-spinner-sm"></span>
+                                            }
+                                            else
+                                            {
+                                                <span style="@($"width:8px;height:8px;border-radius:50%;background:{g.AccentColor};")"></span>
+                                            }
                                             <span>@g.Name</span>
                                         </span>
                                         <span class="dp-eyebrow" style="font-size:10px;">@g.Role</span>
@@ -179,7 +187,12 @@
                 <div class="d-flex align-center gap-1">
                     @if (_notifications.Any(n => !n.IsRead))
                     {
-                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="MarkAllReadAsync">Mark all read</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@_markingAllRead" OnClick="MarkAllReadAsync">
+                            <span class="dp-inline-btn-content">
+                                @if (_markingAllRead) { <span class="dp-spinner dp-spinner-sm"></span><span>Saving...</span> }
+                                else { <span>Mark all read</span> }
+                            </span>
+                        </MudButton>
                     }
                     <button type="button" class="dp-icon-btn" @onclick="CloseDrawers" aria-label="Close notifications">
                         <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
@@ -234,6 +247,9 @@
     private bool _mobileMenuOpen;
     private bool _notifOpen;
     private bool _switcherOpen;
+    private bool _switchingGroup;
+    private Guid? _switchingGroupId;
+    private bool _markingAllRead;
     private int _unreadCount;
     private IReadOnlyList<Notification> _notifications = [];
 
@@ -315,10 +331,22 @@
 
     private async Task SwitchGroupAsync(Guid groupId)
     {
-        _switcherOpen = false;
-        await Session.SwitchGroupAsync(groupId);
-        await LoadLayoutStateAsync();
-        Nav.NavigateTo("/", forceLoad: true);
+        if (_switchingGroup) return;
+        _switchingGroup = true;
+        _switchingGroupId = groupId;
+        StateHasChanged();
+        try
+        {
+            await Session.SwitchGroupAsync(groupId);
+            await LoadLayoutStateAsync();
+            _switcherOpen = false;
+            Nav.NavigateTo("/", forceLoad: true);
+        }
+        finally
+        {
+            _switchingGroup = false;
+            _switchingGroupId = null;
+        }
     }
 
     private void ToggleMobileMenu() { _notifOpen = false; _mobileMenuOpen = !_mobileMenuOpen; }
@@ -356,10 +384,16 @@
 
     private async Task MarkAllReadAsync()
     {
-        if (_account is null) return;
-        using var scope = ScopeFactory.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<INotificationService>().MarkAllAsReadAsync(_account.UserId);
-        await RefreshNotificationsAsync();
+        if (_account is null || _markingAllRead) return;
+        _markingAllRead = true;
+        StateHasChanged();
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<INotificationService>().MarkAllAsReadAsync(_account.UserId);
+            await RefreshNotificationsAsync();
+        }
+        finally { _markingAllRead = false; }
     }
 
     private async Task OpenNotifAsync(Notification n)

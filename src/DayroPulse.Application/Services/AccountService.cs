@@ -46,23 +46,46 @@ public sealed class AccountService(
         if (await db.Users.AnyAsync(u => u.Email.ToLower() == email, ct))
             return ServiceResult<(UserAccount, Guid?)>.Fail("An account with this email already exists.");
 
+        var normalizedJoinCode = TokenCrypto.NormalizeJoinCode(request.JoinCode);
+        var createGroupName = request.CreateGroupName?.Trim() ?? string.Empty;
+        var createGroupDesc = request.CreateGroupDescription?.Trim() ?? string.Empty;
+
+        if (!string.IsNullOrWhiteSpace(createGroupName) && !string.IsNullOrWhiteSpace(normalizedJoinCode))
+            return ServiceResult<(UserAccount, Guid?)>.Fail("Choose either joining an existing group or creating a new group during sign-up.");
+
+        if (!string.IsNullOrWhiteSpace(createGroupName) && createGroupName.Length < 2)
+            return ServiceResult<(UserAccount, Guid?)>.Fail("Group name must be at least 2 characters.");
+
         // Validate optional Join Code BEFORE creating the account so sign-up fails atomically on bad codes
         TaskGroup? targetGroup = null;
-        if (!string.IsNullOrWhiteSpace(request.JoinCode))
+        if (!string.IsNullOrWhiteSpace(normalizedJoinCode))
         {
-            var code = request.JoinCode.Trim().ToUpperInvariant();
             targetGroup = await db.TaskGroups
                 .Include(g => g.Memberships)
-                .FirstOrDefaultAsync(g => g.JoinCode.ToUpper() == code, ct);
+                .FirstOrDefaultAsync(g => g.JoinCode.ToUpper() == normalizedJoinCode, ct);
 
             if (targetGroup is null)
-                return ServiceResult<(UserAccount, Guid?)>.Fail($"Group code '{code}' was not found. Double-check the code or leave it blank to create your own group.");
+                return ServiceResult<(UserAccount, Guid?)>.Fail($"Group code '{normalizedJoinCode}' was not found. Double-check the code or leave it blank to create your own group.");
 
             if (targetGroup.IsJoinCodeLocked)
                 return ServiceResult<(UserAccount, Guid?)>.Fail("This group's join code is currently locked by its Owner.");
 
             if (targetGroup.Memberships.Count >= limits.Value.MaxMembersPerGroup)
                 return ServiceResult<(UserAccount, Guid?)>.Fail($"This group has reached the current limit of {limits.Value.MaxMembersPerGroup} members.");
+        }
+
+        // If creating a group right on sign-up, always use a server-randomized code (never user-typed).
+        string? newGroupJoinCode = null;
+        if (!string.IsNullOrWhiteSpace(createGroupName))
+        {
+            if (TokenCrypto.IsValidGeneratedJoinCode(request.VerifiedGeneratedJoinCode))
+            {
+                var candidate = request.VerifiedGeneratedJoinCode!.Trim().ToUpperInvariant();
+                if (!await db.TaskGroups.AnyAsync(g => g.JoinCode == candidate, ct))
+                    newGroupJoinCode = candidate;
+            }
+
+            newGroupJoinCode ??= await GenerateUniqueJoinCodeAsync(ct);
         }
 
         var user = new UserAccount
@@ -77,6 +100,8 @@ public sealed class AccountService(
         };
 
         db.Users.Add(user);
+
+        Guid? initialGroupId = targetGroup?.Id;
 
         if (targetGroup is not null)
         {
@@ -101,9 +126,63 @@ public sealed class AccountService(
                 ActorDisplayName = user.Username
             });
         }
+        else if (!string.IsNullOrWhiteSpace(createGroupName) && !string.IsNullOrWhiteSpace(newGroupJoinCode))
+        {
+            var newGroup = new TaskGroup
+            {
+                Name = createGroupName,
+                Description = createGroupDesc,
+                AccentColor = "#14B8A6",
+                JoinCode = newGroupJoinCode,
+                CreatedByUserId = user.Id
+            };
+
+            db.TaskGroups.Add(newGroup);
+            db.GroupMemberships.Add(new GroupMembership
+            {
+                TaskGroupId = newGroup.Id,
+                UserId = user.Id,
+                Role = GroupRole.Owner,
+                Status = MemberStatus.Active,
+                JobTitle = "Group Owner",
+                WeeklyCapacityPoints = 20
+            });
+
+            db.GroupTracks.Add(new GroupTrack
+            {
+                TaskGroupId = newGroup.Id,
+                Name = "General",
+                ColorHex = newGroup.AccentColor
+            });
+
+            user.ActiveGroupId = newGroup.Id;
+            initialGroupId = newGroup.Id;
+
+            db.ActivityLogs.Add(new ActivityLog
+            {
+                TaskGroupId = newGroup.Id,
+                EntityType = "TaskGroup",
+                EntityId = newGroup.Id,
+                Action = "Created",
+                Summary = $"{user.DisplayName} (@{user.Username}) created Task Group '{newGroup.Name}' during sign-up.",
+                ActorUserId = user.Id,
+                ActorDisplayName = user.Username
+            });
+        }
 
         await db.SaveChangesAsync(ct);
-        return ServiceResult<(UserAccount, Guid?)>.Ok((user, targetGroup?.Id));
+        return ServiceResult<(UserAccount, Guid?)>.Ok((user, initialGroupId));
+    }
+
+    private async Task<string> GenerateUniqueJoinCodeAsync(CancellationToken ct)
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            var code = TokenCrypto.GenerateGroupJoinCode();
+            if (!await db.TaskGroups.AnyAsync(g => g.JoinCode == code, ct))
+                return code;
+        }
+        return $"DP-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
     }
 
     public async Task<ServiceResult<UserAccount>> AuthenticateAsync(

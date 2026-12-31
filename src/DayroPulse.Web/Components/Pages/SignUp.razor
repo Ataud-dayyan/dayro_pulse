@@ -1,6 +1,11 @@
 @page "/signup"
 @page "/join/{RouteJoinCode}"
 @attribute [AllowAnonymous]
+@using DayroPulse.Application.Security
+@using DayroPulse.Web.Endpoints
+@using Microsoft.AspNetCore.DataProtection
+@inject IGroupService GroupService
+@inject IDataProtectionProvider DataProtection
 
 <PageTitle>Create Account — Dayro Pulse</PageTitle>
 
@@ -8,12 +13,12 @@
     <img src="/images/dayro-pulse-icon.jpg" alt="Dayro Pulse" style="height:52px;width:52px;border-radius:14px;margin-bottom:12px;" />
     <div class="dp-eyebrow mb-2">DAYRO PULSE · GET STARTED</div>
     <h1 class="dp-hero-title mb-2">
-        @(string.IsNullOrWhiteSpace(InitialCode) ? "Create your Dayro Pulse account." : "Join your team on Dayro Pulse.")
+        @(HasPresetInviteCode ? "Join your team on Dayro Pulse." : "Create your Dayro Pulse account.")
     </h1>
     <p class="dp-subtext" style="max-width:520px;">
-        @(string.IsNullOrWhiteSpace(InitialCode)
-            ? "Create your account and enter a Group Join Code to jump straight into a team — or create your own Task Group."
-            : $"Group code {InitialCode} is pre-filled below. Finish creating your account to join automatically.")
+        @(HasPresetInviteCode
+            ? $"Invite code DP-{_joinCodeSuffix} is ready below. Finish creating your account to join automatically."
+            : "Create your account, then join a teammate's group with a DP- code or launch a brand-new group with an auto-randomized code.")
     </p>
 </div>
 
@@ -24,7 +29,9 @@
             <MudAlert Severity="Severity.Error" Class="mb-4">@QueryError</MudAlert>
         }
 
-        <form method="post" action="/auth/signup">
+        <form method="post" action="/auth/signup" data-dp-lock="true">
+            <input type="hidden" name="groupMode" value="@_groupMode" />
+
             <div class="mb-3">
                 <label class="dp-eyebrow d-block mb-1" for="displayName">FULL NAME</label>
                 <input id="displayName" name="displayName" type="text" required placeholder="e.g. Ataud Dayyan" class="dp-input" />
@@ -45,18 +52,103 @@
                 <input id="password" name="password" type="password" required minlength="6" placeholder="Create a secure password" class="dp-input" />
             </div>
 
-            <div class="pa-4 mb-5" style="border-radius:12px;border:1px dashed var(--dp-amber);background:var(--dp-surface-elevated);">
-                <label class="dp-eyebrow d-block mb-1" for="joinCode" style="color:var(--dp-amber);">UNIQUE GROUP CODE (OPTIONAL)</label>
-                <input id="joinCode" name="joinCode" type="text" value="@InitialCode"
-                       placeholder="e.g. DP-7K4M9Q (leave blank to create your own group)" class="dp-input" />
-                <div class="dp-subtext mt-1" style="font-size:12px;">
-                    Have a code or link from a teammate? Enter it here to join their Task Group automatically.
+            @* Task Group Setup Mode Selector *@
+            <div class="pa-4 mb-5" style="border-radius:14px;border:1px solid var(--dp-border-strong);background:var(--dp-surface-elevated);">
+                <div class="dp-eyebrow mb-2" style="color:var(--dp-amber);">TASK GROUP SETUP</div>
+
+                <div class="dp-mode-tabs mb-4" role="tablist" aria-label="Task Group Setup Mode">
+                    <button type="button" role="tab" aria-selected="@(_groupMode == "join")"
+                            class="dp-mode-tab @(_groupMode == "join" ? "active" : "")"
+                            @onclick="@(() => SelectModeAsync("join"))">
+                        Join a Group
+                    </button>
+                    <button type="button" role="tab" aria-selected="@(_groupMode == "create")"
+                            class="dp-mode-tab @(_groupMode == "create" ? "active" : "")"
+                            @onclick="@(() => SelectModeAsync("create"))">
+                        Create a Group
+                    </button>
+                    <button type="button" role="tab" aria-selected="@(_groupMode == "skip")"
+                            class="dp-mode-tab @(_groupMode == "skip" ? "active" : "")"
+                            @onclick="@(() => SelectModeAsync("skip"))">
+                        Skip for Now
+                    </button>
                 </div>
+
+                @if (_groupMode == "join")
+                {
+                    <label class="dp-eyebrow d-block mb-2" for="joinCode">GROUP JOIN CODE (OPTIONAL)</label>
+                    <div class="dp-prefix-group">
+                        <span class="dp-prefix-tag" aria-hidden="true">DP-</span>
+                        <input id="joinCode" name="joinCode" type="text"
+                               value="@_joinCodeSuffix"
+                               @oninput="OnJoinCodeInput"
+                               maxlength="64"
+                               autocomplete="off"
+                               placeholder="7K4M9Q"
+                               class="dp-prefix-input" />
+                    </div>
+                    <div class="dp-subtext mt-2" style="font-size:12px;">
+                        Type the 6 characters after <code>DP-</code> (or paste a full code / invite link). Leave empty to decide later.
+                    </div>
+                }
+                else if (_groupMode == "create")
+                {
+                    <div class="mb-3">
+                        <label class="dp-eyebrow d-block mb-1" for="createGroupName">NEW TASK GROUP NAME</label>
+                        <input id="createGroupName" name="createGroupName" type="text" required minlength="2"
+                               placeholder="e.g. Dayro Builders" class="dp-input" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="dp-eyebrow d-block mb-1" for="createGroupDescription">SHORT DESCRIPTION (OPTIONAL)</label>
+                        <input id="createGroupDescription" name="createGroupDescription" type="text"
+                               placeholder="e.g. Core product squad & weekly tasks" class="dp-input" />
+                    </div>
+
+                    <div>
+                        <div class="dp-eyebrow mb-2" style="color:var(--dp-primary);">AUTO-RANDOMIZED GROUP CODE (SYSTEM GENERATED)</div>
+                        <input type="hidden" name="generatedCodeToken" value="@_generatedCodeToken" />
+                        <div class="dp-code-random-box">
+                            <span class="dp-code-random-value" data-testid="generated-group-code">
+                                @(string.IsNullOrWhiteSpace(_generatedCode) ? "DP-······" : _generatedCode)
+                            </span>
+                            <button type="button"
+                                    class="dp-btn-ghost"
+                                    style="padding:6px 12px !important;font-size:12.5px;cursor:pointer;"
+                                    disabled="@_rollingCode"
+                                    @onclick="RollRandomCodeAsync">
+                                <span class="dp-inline-btn-content">
+                                    @if (_rollingCode)
+                                    {
+                                        <span class="dp-spinner dp-spinner-sm"></span>
+                                        <span>Rolling...</span>
+                                    }
+                                    else
+                                    {
+                                        <MudIcon Icon="@Icons.Material.Filled.Casino" Size="Size.Small" />
+                                        <span>Randomize</span>
+                                    }
+                                </span>
+                            </button>
+                        </div>
+                        <div class="dp-subtext mt-2" style="font-size:12px;">
+                            Codes are always randomly generated by Dayro Pulse (never hand-typed) so every team stays unique and secure.
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="dp-subtext" style="font-size:13px;">
+                        No problem — you'll land on <strong>Your Task Groups</strong> right after sign-up, where you can create 1 Task Group or join up to 2 groups anytime.
+                    </div>
+                }
             </div>
 
-            <button type="submit" class="mud-button-root mud-button mud-button-filled dp-btn-primary"
+            <button type="submit"
+                    data-loading-text="@SubmitLoadingLabel"
+                    class="mud-button-root mud-button mud-button-filled dp-btn-primary"
                     style="width:100%;border:none;cursor:pointer;font-size:15px;">
-                @(string.IsNullOrWhiteSpace(InitialCode) ? "Create Account →" : $"Sign Up & Join {InitialCode} →")
+                @SubmitButtonLabel
             </button>
         </form>
 
@@ -70,7 +162,80 @@
 @code {
     [Parameter] public string? RouteJoinCode { get; set; }
     [SupplyParameterFromQuery(Name = "code")] public string? QueryCode { get; set; }
+    [SupplyParameterFromQuery(Name = "mode")] public string? QueryMode { get; set; }
     [SupplyParameterFromQuery(Name = "error")] public string? QueryError { get; set; }
 
-    private string InitialCode => (RouteJoinCode ?? QueryCode ?? string.Empty).Trim().ToUpperInvariant();
+    private string _groupMode = "join";
+    private string _joinCodeSuffix = string.Empty;
+    private string _generatedCode = string.Empty;
+    private string _generatedCodeToken = string.Empty;
+    private bool _rollingCode;
+
+    private bool HasPresetInviteCode => !string.IsNullOrWhiteSpace(RouteJoinCode) || !string.IsNullOrWhiteSpace(QueryCode);
+
+    private string SubmitButtonLabel => _groupMode switch
+    {
+        "create" => "Create Account & Launch Group →",
+        "join" when !string.IsNullOrWhiteSpace(_joinCodeSuffix) => $"Sign Up & Join DP-{_joinCodeSuffix} →",
+        _ => "Create Account →"
+    };
+
+    private string SubmitLoadingLabel => _groupMode switch
+    {
+        "create" => "Creating account & group...",
+        "join" when !string.IsNullOrWhiteSpace(_joinCodeSuffix) => $"Joining DP-{_joinCodeSuffix}...",
+        _ => "Creating account..."
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var incomingCode = RouteJoinCode ?? QueryCode;
+        if (!string.IsNullOrWhiteSpace(incomingCode))
+        {
+            _joinCodeSuffix = TokenCrypto.StripJoinCodePrefix(incomingCode);
+            _groupMode = "join";
+        }
+        else if (string.Equals(QueryMode, "create", StringComparison.OrdinalIgnoreCase))
+        {
+            _groupMode = "create";
+        }
+        else if (string.Equals(QueryMode, "skip", StringComparison.OrdinalIgnoreCase))
+        {
+            _groupMode = "skip";
+        }
+
+        // Pre-roll a server-signed randomized code so switching to "Create a Group" is instant
+        await RollRandomCodeAsync();
+    }
+
+    private async Task SelectModeAsync(string mode)
+    {
+        _groupMode = mode;
+        if (mode == "create" && string.IsNullOrWhiteSpace(_generatedCode))
+            await RollRandomCodeAsync();
+    }
+
+    private void OnJoinCodeInput(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString() ?? string.Empty;
+        _joinCodeSuffix = TokenCrypto.StripJoinCodePrefix(raw);
+    }
+
+    private async Task RollRandomCodeAsync()
+    {
+        if (_rollingCode) return;
+        _rollingCode = true;
+        StateHasChanged();
+        try
+        {
+            var code = await GroupService.GenerateAvailableJoinCodeAsync();
+            var protector = DataProtection.CreateProtector(WebEndpoints.SignupJoinCodePurpose).ToTimeLimitedDataProtector();
+            _generatedCode = code;
+            _generatedCodeToken = protector.Protect(code, TimeSpan.FromMinutes(30));
+        }
+        finally
+        {
+            _rollingCode = false;
+        }
+    }
 }

@@ -77,7 +77,12 @@
                 <MudTextField @bind-Value="_curPwd" Label="Current Password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
                 <MudTextField @bind-Value="_newPwd" Label="New Password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
                 <MudTextField @bind-Value="_confirmPwd" Label="Confirm New Password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" />
-                <MudButton Class="dp-btn-primary" OnClick="ChangePasswordAsync">Update Password</MudButton>
+                <MudButton Class="dp-btn-primary" Disabled="@_changingPassword" OnClick="ChangePasswordAsync">
+                    <span class="dp-inline-btn-content">
+                        @if (_changingPassword) { <span class="dp-spinner dp-spinner-sm"></span><span>Updating...</span> }
+                        else { <span>Update Password</span> }
+                    </span>
+                </MudButton>
             </MudPaper>
 
             @if (_quota is not null)
@@ -106,14 +111,19 @@
                         </MudAlert>
                     }
                     <div class="d-flex gap-2 mb-3">
-                        <MudTextField @bind-Value="_patName" Placeholder="Token name" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
-                        <MudButton Class="dp-btn-primary" OnClick="CreatePatAsync">Create</MudButton>
+                        <MudTextField @bind-Value="_patName" Placeholder="Token name" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Disabled="@_creatingPat" />
+                        <MudButton Class="dp-btn-primary" Disabled="@(_creatingPat || string.IsNullOrWhiteSpace(_patName))" OnClick="CreatePatAsync">
+                            <span class="dp-inline-btn-content">
+                                @if (_creatingPat) { <span class="dp-spinner dp-spinner-sm"></span> }
+                                <span>Create</span>
+                            </span>
+                        </MudButton>
                     </div>
                     @foreach (var t in _tokens)
                     {
                         <div class="d-flex justify-space-between align-center py-2" style="border-bottom:1px solid var(--dp-border);">
                             <div><strong>@t.Name</strong> <code>(@t.TokenPrefix...)</code> @(t.IsRevoked ? "· REVOKED" : "")</div>
-                            @if (!t.IsRevoked) { <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" OnClick="@(() => RevokePatAsync(t.Id))">Revoke</MudButton> }
+                            @if (!t.IsRevoked) { <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Disabled="@(_revokingPatId == t.Id)" OnClick="@(() => RevokePatAsync(t.Id))">@(_revokingPatId == t.Id ? "Revoking..." : "Revoke")</MudButton> }
                         </div>
                     }
                 </MudPaper>
@@ -124,12 +134,17 @@
                         <div class="dp-eyebrow mb-2">DISCORD WEBHOOKS · @_actor.TaskGroupName</div>
                         <MudTextField @bind-Value="_whName" Label="Label" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
                         <MudTextField @bind-Value="_whUrl" Label="Discord Webhook HTTPS URL" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
-                        <MudButton Class="dp-btn-ghost" OnClick="AddWebhookAsync">Add Webhook</MudButton>
+                        <MudButton Class="dp-btn-ghost" Disabled="@_addingWebhook" OnClick="AddWebhookAsync">
+                            <span class="dp-inline-btn-content">
+                                @if (_addingWebhook) { <span class="dp-spinner dp-spinner-sm"></span><span>Saving...</span> }
+                                else { <span>Add Webhook</span> }
+                            </span>
+                        </MudButton>
                         @foreach (var w in _webhooks)
                         {
                             <div class="d-flex justify-space-between align-center mt-2">
                                 <span>@w.Name</span>
-                                <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" OnClick="@(() => DeleteWebhookAsync(w.Id))">Remove</MudButton>
+                                <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Disabled="@(_deletingWebhookId == w.Id)" OnClick="@(() => DeleteWebhookAsync(w.Id))">@(_deletingWebhookId == w.Id ? "Removing..." : "Remove")</MudButton>
                             </div>
                         }
                     </MudPaper>
@@ -162,6 +177,8 @@
 
     private IReadOnlyList<GroupWebhook> _webhooks = [];
     private string _whName = string.Empty, _whUrl = string.Empty;
+    private bool _savingTheme, _changingPassword, _creatingPat, _addingWebhook;
+    private Guid? _revokingPatId, _deletingWebhookId;
 
     protected override async Task OnInitializedAsync()
     {
@@ -179,51 +196,88 @@
 
     private async Task SelectThemeAsync(string theme)
     {
+        if (_savingTheme || _theme == theme) return;
+        _savingTheme = true;
         _theme = theme;
-        await Session.SetThemeAsync(theme);
-        Snackbar.Add($"Theme switched to {theme}.", Severity.Success);
+        StateHasChanged();
+        try
+        {
+            await Session.SetThemeAsync(theme);
+            Snackbar.Add($"Theme switched to {theme}.", Severity.Success);
+        }
+        finally { _savingTheme = false; }
     }
 
     private async Task ChangePasswordAsync()
     {
-        if (_account is null) return;
+        if (_account is null || _changingPassword) return;
         if (_newPwd != _confirmPwd) { Snackbar.Add("Passwords do not match.", Severity.Warning); return; }
-        var res = await AccountService.ChangePasswordAsync(_account.UserId, _curPwd, _newPwd);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        _curPwd = _newPwd = _confirmPwd = string.Empty;
-        Snackbar.Add("Password updated!", Severity.Success);
+        _changingPassword = true;
+        StateHasChanged();
+        try
+        {
+            var res = await AccountService.ChangePasswordAsync(_account.UserId, _curPwd, _newPwd);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            _curPwd = _newPwd = _confirmPwd = string.Empty;
+            Snackbar.Add("Password updated!", Severity.Success);
+        }
+        finally { _changingPassword = false; }
     }
 
     private async Task CreatePatAsync()
     {
-        if (_actor is null || string.IsNullOrWhiteSpace(_patName)) return;
-        var res = await PatService.CreateTokenAsync(_actor, _patName, "tasks:read,workload:read,memory:read", 90);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        _createdPat = res.Data;
-        _patName = string.Empty;
-        _tokens = await PatService.GetOwnTokensAsync(_actor);
+        if (_actor is null || _creatingPat || string.IsNullOrWhiteSpace(_patName)) return;
+        _creatingPat = true;
+        StateHasChanged();
+        try
+        {
+            var res = await PatService.CreateTokenAsync(_actor, _patName, "tasks:read,workload:read,memory:read", 90);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            _createdPat = res.Data;
+            _patName = string.Empty;
+            _tokens = await PatService.GetOwnTokensAsync(_actor);
+        }
+        finally { _creatingPat = false; }
     }
 
     private async Task RevokePatAsync(Guid id)
     {
-        if (_actor is null) return;
-        await PatService.RevokeTokenAsync(_actor, id);
-        _tokens = await PatService.GetOwnTokensAsync(_actor);
+        if (_actor is null || _revokingPatId is not null) return;
+        _revokingPatId = id;
+        StateHasChanged();
+        try
+        {
+            await PatService.RevokeTokenAsync(_actor, id);
+            _tokens = await PatService.GetOwnTokensAsync(_actor);
+        }
+        finally { _revokingPatId = null; }
     }
 
     private async Task AddWebhookAsync()
     {
-        if (_actor is null) return;
-        var res = await NotificationService.AddWebhookAsync(_actor, _whName, _whUrl);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        _whName = _whUrl = string.Empty;
-        _webhooks = await NotificationService.GetWebhooksAsync(_actor);
+        if (_actor is null || _addingWebhook) return;
+        _addingWebhook = true;
+        StateHasChanged();
+        try
+        {
+            var res = await NotificationService.AddWebhookAsync(_actor, _whName, _whUrl);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            _whName = _whUrl = string.Empty;
+            _webhooks = await NotificationService.GetWebhooksAsync(_actor);
+        }
+        finally { _addingWebhook = false; }
     }
 
     private async Task DeleteWebhookAsync(Guid id)
     {
-        if (_actor is null) return;
-        await NotificationService.DeleteWebhookAsync(_actor, id);
-        _webhooks = await NotificationService.GetWebhooksAsync(_actor);
+        if (_actor is null || _deletingWebhookId is not null) return;
+        _deletingWebhookId = id;
+        StateHasChanged();
+        try
+        {
+            await NotificationService.DeleteWebhookAsync(_actor, id);
+            _webhooks = await NotificationService.GetWebhooksAsync(_actor);
+        }
+        finally { _deletingWebhookId = null; }
     }
 }

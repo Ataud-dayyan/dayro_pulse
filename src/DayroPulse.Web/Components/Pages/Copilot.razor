@@ -21,7 +21,12 @@
             </MudChip>
             @if (_messages.Count > 0)
             {
-                <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="ClearChatAsync">Clear My Chat</MudButton>
+                <MudButton Class="dp-btn-ghost" Size="Size.Small" Disabled="@_clearingChat" OnClick="ClearChatAsync">
+                    <span class="dp-inline-btn-content">
+                        @if (_clearingChat) { <span class="dp-spinner dp-spinner-sm"></span><span>Clearing...</span> }
+                        else { <span>Clear My Chat</span> }
+                    </span>
+                </MudButton>
             }
         </div>
     </div>
@@ -82,9 +87,19 @@
                 <form @onsubmit="SendAsync" @onsubmit:preventDefault="true" class="d-flex gap-2 align-center">
                     <MudTextField @bind-Value="_input" Immediate="true" Placeholder="Ask Dayro Pulse AI..."
                                   Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Disabled="@(_busy || !AiAssistant.IsAvailable)" />
-                    <MudButton ButtonType="ButtonType.Submit" Class="dp-btn-primary"
+                    <MudButton ButtonType="ButtonType.Submit" Class="dp-btn-primary" Style="flex-shrink:0;"
                                Disabled="@(_busy || !AiAssistant.IsAvailable || string.IsNullOrWhiteSpace(_input))">
-                        @(_busy ? "..." : "Send →")
+                        <span class="dp-inline-btn-content">
+                            @if (_busy)
+                            {
+                                <span class="dp-spinner dp-spinner-sm"></span>
+                                <span>Sending</span>
+                            }
+                            else
+                            {
+                                <span>Send →</span>
+                            }
+                        </span>
                     </MudButton>
                 </form>
             </MudPaper>
@@ -115,7 +130,12 @@
                         <MudTextField @bind-Value="_memContent" Placeholder="Add a shared group fact, deadline, or skill..."
                                       Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
                     </div>
-                    <MudButton Class="dp-btn-ghost mb-4" FullWidth="true" Size="Size.Small" OnClick="AddMemoryAsync">+ Save to Shared Group Memory</MudButton>
+                    <MudButton Class="dp-btn-ghost mb-4" FullWidth="true" Size="Size.Small" Disabled="@(_savingMemory || string.IsNullOrWhiteSpace(_memContent))" OnClick="AddMemoryAsync">
+                        <span class="dp-inline-btn-content">
+                            @if (_savingMemory) { <span class="dp-spinner dp-spinner-sm"></span><span>Saving...</span> }
+                            else { <span>+ Save to Shared Group Memory</span> }
+                        </span>
+                    </MudButton>
 
                     @if (_memories.Count == 0)
                     {
@@ -130,15 +150,17 @@
                                     <div class="d-flex justify-space-between align-center mb-1">
                                         <span class="dp-eyebrow" style="color:var(--dp-amber);">@m.Category @(m.IsPinned ? "★ PINNED" : "")</span>
                                         <div class="d-flex gap-1">
+                                            @{ var memBusy = _busyMemoryId == m.Id; }
                                             @if (_actor.IsAdminOrOwner)
                                             {
-                                                <button type="button" class="dp-icon-btn" style="width:26px;height:26px;" title="Pin/Unpin" @onclick="@(() => PinMemoryAsync(m.Id))">
-                                                    <MudIcon Icon="@Icons.Material.Outlined.PushPin" Size="Size.Small" />
+                                                <button type="button" class="dp-icon-btn @(memBusy ? "dp-btn-loading" : "")" style="width:26px;height:26px;" title="Pin/Unpin" disabled="@memBusy" @onclick="@(() => PinMemoryAsync(m.Id))">
+                                                    @if (memBusy) { <span class="dp-spinner dp-spinner-sm"></span> }
+                                                    else { <MudIcon Icon="@Icons.Material.Outlined.PushPin" Size="Size.Small" /> }
                                                 </button>
                                             }
                                             @if (_actor.IsAdminOrOwner || m.CreatedByUserId == _actor.UserId)
                                             {
-                                                <button type="button" class="dp-icon-btn" style="width:26px;height:26px;" title="Delete memory" @onclick="@(() => DeleteMemoryAsync(m.Id))">
+                                                <button type="button" class="dp-icon-btn @(memBusy ? "dp-btn-loading" : "")" style="width:26px;height:26px;" title="Delete memory" disabled="@memBusy" @onclick="@(() => DeleteMemoryAsync(m.Id))">
                                                     <MudIcon Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" />
                                                 </button>
                                             }
@@ -169,8 +191,14 @@
                                 <MudText Typo="Typo.subtitle2" Style="font-weight:600;">@p.Title</MudText>
                                 <MudText Typo="Typo.body2" Style="color:var(--dp-muted);" Class="mt-1 mb-3">@p.Summary</MudText>
                                 <div class="d-flex gap-2">
-                                    <MudButton Class="dp-btn-primary" Size="Size.Small" OnClick="@(() => ApproveAsync(p.Id))">Approve</MudButton>
-                                    <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="@(() => RejectAsync(p.Id))">Reject</MudButton>
+                                    @{ var propBusy = _busyProposalId == p.Id; }
+                                    <MudButton Class="dp-btn-primary" Size="Size.Small" Disabled="@(_busyProposalId is not null)" OnClick="@(() => ApproveAsync(p.Id))">
+                                        <span class="dp-inline-btn-content">
+                                            @if (propBusy) { <span class="dp-spinner dp-spinner-sm"></span><span>Running...</span> }
+                                            else { <span>Approve</span> }
+                                        </span>
+                                    </MudButton>
+                                    <MudButton Class="dp-btn-ghost" Size="Size.Small" Disabled="@(_busyProposalId is not null)" OnClick="@(() => RejectAsync(p.Id))">Reject</MudButton>
                                 </div>
                             </div>
                         }
@@ -191,7 +219,8 @@
     private string _input = string.Empty, _memContent = string.Empty;
     private MemoryCategory _memCategory = MemoryCategory.Fact;
     private string? _lastError;
-    private bool _busy;
+    private bool _busy, _clearingChat, _savingMemory;
+    private Guid? _busyMemoryId, _busyProposalId;
 
     protected override async Task OnInitializedAsync()
     {
@@ -238,48 +267,84 @@
 
     private async Task ClearChatAsync()
     {
-        if (_actor is null) return;
-        await AiAssistant.ClearPersonalHistoryAsync(_actor);
-        _messages.Clear();
-        Snackbar.Add("Personal chat cleared (Shared Group Memory stays intact).", Severity.Info);
+        if (_actor is null || _clearingChat) return;
+        _clearingChat = true;
+        StateHasChanged();
+        try
+        {
+            await AiAssistant.ClearPersonalHistoryAsync(_actor);
+            _messages.Clear();
+            Snackbar.Add("Personal chat cleared (Shared Group Memory stays intact).", Severity.Info);
+        }
+        finally { _clearingChat = false; }
     }
 
     private async Task AddMemoryAsync()
     {
-        if (_actor is null || string.IsNullOrWhiteSpace(_memContent)) return;
-        var res = await MemoryService.AddMemoryAsync(_actor, _memCategory, _memContent);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        _memContent = string.Empty;
-        await ReloadSideAsync();
-        Snackbar.Add("Saved to Shared Group AI Memory!", Severity.Success);
+        if (_actor is null || _savingMemory || string.IsNullOrWhiteSpace(_memContent)) return;
+        _savingMemory = true;
+        StateHasChanged();
+        try
+        {
+            var res = await MemoryService.AddMemoryAsync(_actor, _memCategory, _memContent);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            _memContent = string.Empty;
+            await ReloadSideAsync();
+            Snackbar.Add("Saved to Shared Group AI Memory!", Severity.Success);
+        }
+        finally { _savingMemory = false; }
     }
 
     private async Task PinMemoryAsync(Guid id)
     {
-        if (_actor is null) return;
-        await MemoryService.TogglePinAsync(_actor, id);
-        await ReloadSideAsync();
+        if (_actor is null || _busyMemoryId is not null) return;
+        _busyMemoryId = id;
+        StateHasChanged();
+        try
+        {
+            await MemoryService.TogglePinAsync(_actor, id);
+            await ReloadSideAsync();
+        }
+        finally { _busyMemoryId = null; }
     }
 
     private async Task DeleteMemoryAsync(Guid id)
     {
-        if (_actor is null) return;
-        await MemoryService.DeleteMemoryAsync(_actor, id);
-        await ReloadSideAsync();
+        if (_actor is null || _busyMemoryId is not null) return;
+        _busyMemoryId = id;
+        StateHasChanged();
+        try
+        {
+            await MemoryService.DeleteMemoryAsync(_actor, id);
+            await ReloadSideAsync();
+        }
+        finally { _busyMemoryId = null; }
     }
 
     private async Task ApproveAsync(Guid id)
     {
-        if (_actor is null) return;
-        var res = await AiAssistant.ApproveProposalAsync(_actor, id);
-        Snackbar.Add(res.IsSuccess ? "Approved & executed!" : (res.ErrorMessage ?? "Blocked."), res.IsSuccess ? Severity.Success : Severity.Error);
-        await ReloadSideAsync();
+        if (_actor is null || _busyProposalId is not null) return;
+        _busyProposalId = id;
+        StateHasChanged();
+        try
+        {
+            var res = await AiAssistant.ApproveProposalAsync(_actor, id);
+            Snackbar.Add(res.IsSuccess ? "Approved & executed!" : (res.ErrorMessage ?? "Blocked."), res.IsSuccess ? Severity.Success : Severity.Error);
+            await ReloadSideAsync();
+        }
+        finally { _busyProposalId = null; }
     }
 
     private async Task RejectAsync(Guid id)
     {
-        if (_actor is null) return;
-        await AiAssistant.RejectProposalAsync(_actor, id);
-        await ReloadSideAsync();
+        if (_actor is null || _busyProposalId is not null) return;
+        _busyProposalId = id;
+        StateHasChanged();
+        try
+        {
+            await AiAssistant.RejectProposalAsync(_actor, id);
+            await ReloadSideAsync();
+        }
+        finally { _busyProposalId = null; }
     }
 }

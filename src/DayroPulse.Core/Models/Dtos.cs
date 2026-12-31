@@ -9,7 +9,10 @@ public sealed record SignUpRequest(
     string Username,
     string Email,
     string Password,
-    string? JoinCode = null);
+    string? JoinCode = null,
+    string? CreateGroupName = null,
+    string? CreateGroupDescription = null,
+    string? VerifiedGeneratedJoinCode = null);
 
 public sealed record CreateGroupRequest(string Name, string Description, string AccentColor = "#14B8A6");
 

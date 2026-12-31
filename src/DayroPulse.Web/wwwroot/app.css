@@ -385,6 +385,163 @@ html, body {
 
 .dp-input:focus { border-color: var(--dp-primary); }
 
+/* Fixed DP- Prefix Input Group (Join Code) */
+.dp-prefix-group {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    border-radius: 10px;
+    border: 1px solid var(--dp-border-strong);
+    background: var(--dp-surface-elevated);
+    overflow: hidden;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.dp-prefix-group:focus-within {
+    border-color: var(--dp-primary);
+    box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.16);
+}
+
+.dp-prefix-tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 13px;
+    background: rgba(238, 163, 59, 0.13);
+    border-right: 1px solid var(--dp-border-strong);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--dp-amber);
+    user-select: none;
+    flex-shrink: 0;
+}
+
+.dp-prefix-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--dp-text);
+    padding: 11px 13px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    outline: none;
+}
+
+.dp-prefix-input::placeholder {
+    color: var(--dp-muted);
+    opacity: 0.55;
+    font-weight: 500;
+}
+
+.dp-prefix-input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Sign-Up Mode Segmented Tabs */
+.dp-mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--dp-bg);
+    border: 1px solid var(--dp-border);
+}
+
+.dp-mode-tab {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--dp-muted);
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    text-align: center;
+}
+
+.dp-mode-tab:hover {
+    color: var(--dp-text);
+}
+
+.dp-mode-tab.active {
+    background: var(--dp-surface-elevated);
+    border-color: var(--dp-primary);
+    color: var(--dp-text);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+}
+
+/* Read-Only Randomized Code Box on Sign-Up */
+.dp-code-random-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--dp-bg);
+    border: 1px dashed var(--dp-primary);
+}
+
+.dp-code-random-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--dp-primary);
+    user-select: all;
+}
+
+/* Inline Loading Spinners & Double-Click Lock */
+.dp-spinner {
+    display: inline-block;
+    width: 15px;
+    height: 15px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: dp-spin-anim 0.65s linear infinite;
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+
+.dp-spinner-sm {
+    width: 13px;
+    height: 13px;
+    border-width: 2px;
+}
+
+.dp-btn-loading {
+    opacity: 0.78 !important;
+    pointer-events: none !important;
+    cursor: progress !important;
+}
+
+.dp-spin-icon {
+    display: inline-flex;
+    animation: dp-spin-anim 0.65s linear infinite;
+}
+
+@keyframes dp-spin-anim {
+    to { transform: rotate(360deg); }
+}
+
+.dp-inline-btn-content {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+
 /* Slide-Over Drawers */
 .dp-slide-backdrop {
     position: fixed;

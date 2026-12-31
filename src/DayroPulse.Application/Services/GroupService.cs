@@ -19,6 +19,9 @@ public sealed class GroupService(
     INotificationService notificationService,
     IOptions<WorkspaceLimitsOptions> limits) : IGroupService
 {
+    public Task<string> GenerateAvailableJoinCodeAsync(CancellationToken ct = default) =>
+        GenerateUniqueJoinCodeAsync(ct);
+
     public async Task<GroupQuotaStatusDto> GetQuotaStatusAsync(Guid userId, CancellationToken ct = default)
     {
         var createdCount = await db.TaskGroups.CountAsync(g => g.CreatedByUserId == userId, ct);
@@ -105,7 +108,7 @@ public sealed class GroupService(
         string joinCode,
         CancellationToken ct = default)
     {
-        var code = joinCode.Trim().ToUpperInvariant();
+        var code = TokenCrypto.NormalizeJoinCode(joinCode);
         if (string.IsNullOrWhiteSpace(code))
             return ServiceResult<UserGroupSummaryDto>.Fail("Enter a valid Group Join Code.");
 

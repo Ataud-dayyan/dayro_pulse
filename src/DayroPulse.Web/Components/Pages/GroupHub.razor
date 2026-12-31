@@ -67,9 +67,17 @@
                 @if (_actor.IsAdminOrOwner)
                 {
                     <div class="d-flex gap-2">
-                        <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="RotateCodeAsync">Rotate Code</MudButton>
-                        <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="ToggleLockAsync">
-                            @(_activeGroup.IsJoinCodeLocked ? "Unlock Joining" : "Lock Joining")
+                        <MudButton Class="dp-btn-ghost" Size="Size.Small" Disabled="@_rotatingCode" OnClick="RotateCodeAsync">
+                            <span class="dp-inline-btn-content">
+                                @if (_rotatingCode) { <span class="dp-spinner dp-spinner-sm"></span><span>Rotating...</span> }
+                                else { <span>Rotate Code</span> }
+                            </span>
+                        </MudButton>
+                        <MudButton Class="dp-btn-ghost" Size="Size.Small" Disabled="@_togglingLock" OnClick="ToggleLockAsync">
+                            <span class="dp-inline-btn-content">
+                                @if (_togglingLock) { <span class="dp-spinner dp-spinner-sm"></span><span>Saving...</span> }
+                                else { <span>@(_activeGroup.IsJoinCodeLocked ? "Unlock Joining" : "Lock Joining")</span> }
+                            </span>
                         </MudButton>
                     </div>
                 }
@@ -95,10 +103,14 @@
                         <MudTd>
                             @if (context.Role != GroupRole.Owner)
                             {
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => ToggleAdminAsync(context))">
-                                    @(context.Role == GroupRole.Admin ? "Demote to Member" : "Make Admin")
+                                var memberBusy = _busyMemberId == context.UserId;
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@memberBusy" OnClick="@(() => ToggleAdminAsync(context))">
+                                    <span class="dp-inline-btn-content">
+                                        @if (memberBusy) { <span class="dp-spinner dp-spinner-sm"></span> }
+                                        <span>@(context.Role == GroupRole.Admin ? "Demote to Member" : "Make Admin")</span>
+                                    </span>
                                 </MudButton>
-                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => RemoveMemberAsync(context.UserId))">Remove</MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="@memberBusy" OnClick="@(() => RemoveMemberAsync(context.UserId))">Remove</MudButton>
                             }
                         </MudTd>
                     }
@@ -125,8 +137,13 @@
                     @if (_actor.IsAdminOrOwner)
                     {
                         <div class="d-flex gap-2 mt-4">
-                            <MudTextField @bind-Value="_newTrackName" Placeholder="New track (e.g. Design, Backend)" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
-                            <MudButton Class="dp-btn-primary" OnClick="AddTrackAsync">Add</MudButton>
+                            <MudTextField @bind-Value="_newTrackName" Placeholder="New track (e.g. Design, Backend)" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Disabled="@_addingTrack" />
+                            <MudButton Class="dp-btn-primary" Disabled="@(_addingTrack || string.IsNullOrWhiteSpace(_newTrackName))" OnClick="AddTrackAsync">
+                                <span class="dp-inline-btn-content">
+                                    @if (_addingTrack) { <span class="dp-spinner dp-spinner-sm"></span> }
+                                    <span>Add</span>
+                                </span>
+                            </MudButton>
                         </div>
                     }
                 </MudPaper>
@@ -144,8 +161,13 @@
                     @if (_actor.IsAdminOrOwner)
                     {
                         <div class="d-flex gap-2 mt-4">
-                            <MudTextField @bind-Value="_newCycleName" Placeholder="New 30-day cycle name" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
-                            <MudButton Class="dp-btn-primary" OnClick="AddCycleAsync">Add</MudButton>
+                            <MudTextField @bind-Value="_newCycleName" Placeholder="New 30-day cycle name" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Disabled="@_addingCycle" />
+                            <MudButton Class="dp-btn-primary" Disabled="@(_addingCycle || string.IsNullOrWhiteSpace(_newCycleName))" OnClick="AddCycleAsync">
+                                <span class="dp-inline-btn-content">
+                                    @if (_addingCycle) { <span class="dp-spinner dp-spinner-sm"></span> }
+                                    <span>Add</span>
+                                </span>
+                            </MudButton>
                         </div>
                     }
                 </MudPaper>
@@ -163,6 +185,8 @@
     private IReadOnlyList<TrackDto> _tracks = [];
     private IReadOnlyList<CycleDto> _cycles = [];
     private string _newTrackName = string.Empty, _newCycleName = string.Empty;
+    private bool _rotatingCode, _togglingLock, _addingTrack, _addingCycle;
+    private Guid? _busyMemberId;
 
     protected override async Task OnInitializedAsync() => await LoadAllAsync();
 
@@ -195,60 +219,96 @@
 
     private async Task RotateCodeAsync()
     {
-        if (_actor is null) return;
-        var res = await GroupService.RegenerateJoinCodeAsync(_actor);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        Session.NotifyGroupUpdated();
-        await LoadAllAsync();
-        Snackbar.Add($"New join code: {res.Data}", Severity.Success);
+        if (_actor is null || _rotatingCode) return;
+        _rotatingCode = true;
+        StateHasChanged();
+        try
+        {
+            var res = await GroupService.RegenerateJoinCodeAsync(_actor);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            Session.NotifyGroupUpdated();
+            await LoadAllAsync();
+            Snackbar.Add($"New join code: {res.Data}", Severity.Success);
+        }
+        finally { _rotatingCode = false; }
     }
 
     private async Task ToggleLockAsync()
     {
-        if (_actor is null) return;
-        var res = await GroupService.ToggleJoinCodeLockAsync(_actor);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        Session.NotifyGroupUpdated();
-        await LoadAllAsync();
-        Snackbar.Add(res.Data ? "Join code locked." : "Join code unlocked.", Severity.Info);
+        if (_actor is null || _togglingLock) return;
+        _togglingLock = true;
+        StateHasChanged();
+        try
+        {
+            var res = await GroupService.ToggleJoinCodeLockAsync(_actor);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            Session.NotifyGroupUpdated();
+            await LoadAllAsync();
+            Snackbar.Add(res.Data ? "Join code locked." : "Join code unlocked.", Severity.Info);
+        }
+        finally { _togglingLock = false; }
     }
 
     private async Task ToggleAdminAsync(GroupMemberDto m)
     {
-        if (_actor is null) return;
-        var next = m.Role == GroupRole.Admin ? GroupRole.Member : GroupRole.Admin;
-        var res = await GroupService.UpdateMemberRoleAsync(_actor, m.UserId, next);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        await LoadAllAsync();
-        Snackbar.Add($"@{m.Username} is now {next}.", Severity.Success);
+        if (_actor is null || _busyMemberId is not null) return;
+        _busyMemberId = m.UserId;
+        StateHasChanged();
+        try
+        {
+            var next = m.Role == GroupRole.Admin ? GroupRole.Member : GroupRole.Admin;
+            var res = await GroupService.UpdateMemberRoleAsync(_actor, m.UserId, next);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            await LoadAllAsync();
+            Snackbar.Add($"@{m.Username} is now {next}.", Severity.Success);
+        }
+        finally { _busyMemberId = null; }
     }
 
     private async Task RemoveMemberAsync(Guid userId)
     {
-        if (_actor is null) return;
-        var res = await GroupService.RemoveMemberAsync(_actor, userId);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        await LoadAllAsync();
-        Snackbar.Add("Member removed.", Severity.Info);
+        if (_actor is null || _busyMemberId is not null) return;
+        _busyMemberId = userId;
+        StateHasChanged();
+        try
+        {
+            var res = await GroupService.RemoveMemberAsync(_actor, userId);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            await LoadAllAsync();
+            Snackbar.Add("Member removed.", Severity.Info);
+        }
+        finally { _busyMemberId = null; }
     }
 
     private async Task AddTrackAsync()
     {
-        if (_actor is null || string.IsNullOrWhiteSpace(_newTrackName)) return;
-        var res = await GroupService.CreateTrackAsync(_actor, _newTrackName, "#14B8A6");
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        _newTrackName = string.Empty;
-        await LoadAllAsync();
+        if (_actor is null || _addingTrack || string.IsNullOrWhiteSpace(_newTrackName)) return;
+        _addingTrack = true;
+        StateHasChanged();
+        try
+        {
+            var res = await GroupService.CreateTrackAsync(_actor, _newTrackName, "#14B8A6");
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            _newTrackName = string.Empty;
+            await LoadAllAsync();
+        }
+        finally { _addingTrack = false; }
     }
 
     private async Task AddCycleAsync()
     {
-        if (_actor is null || string.IsNullOrWhiteSpace(_newCycleName)) return;
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var res = await GroupService.CreateCycleAsync(_actor, _newCycleName, today, today.AddDays(30));
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
-        _newCycleName = string.Empty;
-        await LoadAllAsync();
+        if (_actor is null || _addingCycle || string.IsNullOrWhiteSpace(_newCycleName)) return;
+        _addingCycle = true;
+        StateHasChanged();
+        try
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var res = await GroupService.CreateCycleAsync(_actor, _newCycleName, today, today.AddDays(30));
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+            _newCycleName = string.Empty;
+            await LoadAllAsync();
+        }
+        finally { _addingCycle = false; }
     }
 
     private static Color BandColor(string band) => band switch

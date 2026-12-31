@@ -52,17 +52,29 @@ else if (_task is not null && _actor is not null)
                 }
 
                 <div class="d-flex gap-2 mt-4">
-                    <MudTextField @bind-Value="_newComment" Placeholder="Add a progress note..." Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
-                    <MudButton Class="dp-btn-primary" OnClick="PostCommentAsync">Post</MudButton>
+                    <MudTextField @bind-Value="_newComment" Placeholder="Add a progress note..." Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Disabled="@_postingComment" />
+                    <MudButton Class="dp-btn-primary" Disabled="@(_postingComment || string.IsNullOrWhiteSpace(_newComment))" OnClick="PostCommentAsync">
+                        <span class="dp-inline-btn-content">
+                            @if (_postingComment)
+                            {
+                                <span class="dp-spinner dp-spinner-sm"></span>
+                                <span>Posting...</span>
+                            }
+                            else
+                            {
+                                <span>Post</span>
+                            }
+                        </span>
+                    </MudButton>
                 </div>
             </MudPaper>
         </MudItem>
 
         <MudItem xs="12" md="4">
             <MudPaper Class="dp-card pa-6" Elevation="0">
-                <div class="dp-eyebrow mb-2">STATUS</div>
+                <div class="dp-eyebrow mb-2">STATUS @(_updatingStatus ? "· SAVING..." : "")</div>
                 <MudSelect T="WorkTaskStatus" Value="_task.Status" ValueChanged="ChangeStatusAsync"
-                           Disabled="@(!_actor.IsAdminOrOwner && !_task.Assignees.Any(a => a.UserId == _actor.UserId))"
+                           Disabled="@(_updatingStatus || (!_actor.IsAdminOrOwner && !_task.Assignees.Any(a => a.UserId == _actor.UserId)))"
                            Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (var s in Enum.GetValues<WorkTaskStatus>()) { <MudSelectItem Value="@s">@s</MudSelectItem> }
                 </MudSelect>
@@ -85,7 +97,19 @@ else if (_task is not null && _actor is not null)
                         @foreach (var m in _members) { <MudSelectItem Value="@m.UserId">@@@m.Username — @m.DisplayName [@m.Status]</MudSelectItem> }
                     </MudSelect>
                     @foreach (var w in _warnings) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@w.Message</MudAlert> }
-                    <MudButton Class="dp-btn-primary mt-3" FullWidth="true" OnClick="SaveAssigneesAsync">Save Assignees</MudButton>
+                    <MudButton Class="dp-btn-primary mt-3" FullWidth="true" Disabled="@_savingAssignees" OnClick="SaveAssigneesAsync">
+                        <span class="dp-inline-btn-content">
+                            @if (_savingAssignees)
+                            {
+                                <span class="dp-spinner dp-spinner-sm"></span>
+                                <span>Saving...</span>
+                            }
+                            else
+                            {
+                                <span>Save Assignees</span>
+                            }
+                        </span>
+                    </MudButton>
                 }
             </MudPaper>
         </MudItem>
@@ -95,6 +119,7 @@ else if (_task is not null && _actor is not null)
 @code {
     [Parameter] public Guid TaskId { get; set; }
     private bool _loading = true;
+    private bool _updatingStatus, _savingAssignees, _postingComment;
     private string? _error;
     private GroupActorContext? _actor;
     private TaskDetailDto? _task;
@@ -123,11 +148,17 @@ else if (_task is not null && _actor is not null)
 
     private async Task ChangeStatusAsync(WorkTaskStatus st)
     {
-        if (_actor is null || _task is null) return;
-        var res = await TaskService.UpdateStatusAsync(_actor, _task.Id, st);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Blocked.", Severity.Error); return; }
-        _task = res.Data;
-        Snackbar.Add($"Moved to {st}.", Severity.Success);
+        if (_actor is null || _task is null || _updatingStatus) return;
+        _updatingStatus = true;
+        StateHasChanged();
+        try
+        {
+            var res = await TaskService.UpdateStatusAsync(_actor, _task.Id, st);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Blocked.", Severity.Error); return; }
+            _task = res.Data;
+            Snackbar.Add($"Moved to {st}.", Severity.Success);
+        }
+        finally { _updatingStatus = false; }
     }
 
     private async Task OnAssigneesChanged(IReadOnlyCollection<Guid> ids)
@@ -139,20 +170,32 @@ else if (_task is not null && _actor is not null)
 
     private async Task SaveAssigneesAsync()
     {
-        if (_actor is null || _task is null) return;
-        var res = await TaskService.AssignMembersAsync(_actor, _task.Id, _selectedAssignees.ToList());
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Failed.", Severity.Error); return; }
-        _task = res.Data;
-        Snackbar.Add("Assignees updated.", Severity.Success);
+        if (_actor is null || _task is null || _savingAssignees) return;
+        _savingAssignees = true;
+        StateHasChanged();
+        try
+        {
+            var res = await TaskService.AssignMembersAsync(_actor, _task.Id, _selectedAssignees.ToList());
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Failed.", Severity.Error); return; }
+            _task = res.Data;
+            Snackbar.Add("Assignees updated.", Severity.Success);
+        }
+        finally { _savingAssignees = false; }
     }
 
     private async Task PostCommentAsync()
     {
-        if (_actor is null || _task is null || string.IsNullOrWhiteSpace(_newComment)) return;
-        var res = await TaskService.AddCommentAsync(_actor, _task.Id, _newComment);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Failed.", Severity.Error); return; }
-        _newComment = string.Empty;
-        await LoadTaskAsync();
+        if (_actor is null || _task is null || _postingComment || string.IsNullOrWhiteSpace(_newComment)) return;
+        _postingComment = true;
+        StateHasChanged();
+        try
+        {
+            var res = await TaskService.AddCommentAsync(_actor, _task.Id, _newComment);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Failed.", Severity.Error); return; }
+            _newComment = string.Empty;
+            await LoadTaskAsync();
+        }
+        finally { _postingComment = false; }
     }
 
     private async Task CopyWhatsAppAsync()

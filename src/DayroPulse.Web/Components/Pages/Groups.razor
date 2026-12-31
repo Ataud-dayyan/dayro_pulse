@@ -1,5 +1,6 @@
 @page "/groups"
 @attribute [Authorize]
+@using DayroPulse.Application.Security
 @inject CurrentSessionService Session
 @inject IGroupService GroupService
 @inject ISnackbar Snackbar
@@ -39,6 +40,8 @@ else if (_account is not null && _quota is not null)
             @foreach (var g in _account.Groups)
             {
                 var isActive = g.GroupId == _account.ActiveGroupId;
+                var isOpening = _openingGroupId == g.GroupId;
+                var isLeaving = _leavingGroupId == g.GroupId;
                 <MudItem xs="12" md="6">
                     <MudPaper Class="dp-card pa-5" Elevation="0" Style="@($"border-left:4px solid {g.AccentColor} !important;")">
                         <div class="d-flex justify-space-between align-start gap-2 mb-2">
@@ -57,13 +60,37 @@ else if (_account is not null && _quota is not null)
                         </div>
 
                         <div class="d-flex justify-space-between align-center pt-3" style="border-top:1px solid var(--dp-border);">
-                            <MudButton Class="dp-btn-primary" Size="Size.Small" OnClick="@(() => OpenGroupAsync(g.GroupId))">
-                                @(isActive ? "Open Dashboard →" : "Switch & Open →")
+                            <MudButton Class="dp-btn-primary" Size="Size.Small"
+                                       Disabled="@(_openingGroupId is not null || isLeaving)"
+                                       OnClick="@(() => OpenGroupAsync(g.GroupId))">
+                                <span class="dp-inline-btn-content">
+                                    @if (isOpening)
+                                    {
+                                        <span class="dp-spinner dp-spinner-sm"></span>
+                                        <span>Opening...</span>
+                                    }
+                                    else
+                                    {
+                                        <span>@(isActive ? "Open Dashboard →" : "Switch & Open →")</span>
+                                    }
+                                </span>
                             </MudButton>
                             @if (g.Role != GroupRole.Owner)
                             {
-                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => LeaveGroupAsync(g.GroupId))">
-                                    Leave Group
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                           Disabled="@(isLeaving || isOpening)"
+                                           OnClick="@(() => LeaveGroupAsync(g.GroupId))">
+                                    <span class="dp-inline-btn-content">
+                                        @if (isLeaving)
+                                        {
+                                            <span class="dp-spinner dp-spinner-sm"></span>
+                                            <span>Leaving...</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Leave Group</span>
+                                        }
+                                    </span>
                                 </MudButton>
                             }
                         </div>
@@ -80,15 +107,38 @@ else if (_account is not null && _quota is not null)
                 <div class="dp-eyebrow mb-1" style="color:var(--dp-amber);">JOIN WITH A CODE</div>
                 <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';font-weight:700;" Class="mb-2">Join an Existing Task Group</MudText>
                 <p class="dp-subtext mb-4">
-                    Paste the unique code shared by a group creator (e.g., <code>DP-7K4M9Q</code>). You can join up to @_quota.MaxJoined groups.
+                    Enter the 6 characters after <code>DP-</code> (or paste a full code / invite link). You can join up to @_quota.MaxJoined groups.
                 </p>
 
-                <MudTextField @bind-Value="_joinCode" Label="Group Join Code" Placeholder="DP-XXXXXX"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Class="mb-4"
-                              Disabled="@(!_quota.CanJoinMore)" />
+                <label class="dp-eyebrow d-block mb-2" for="groups-join-code">GROUP JOIN CODE</label>
+                <div class="dp-prefix-group mb-4">
+                    <span class="dp-prefix-tag" aria-hidden="true">DP-</span>
+                    <input id="groups-join-code" type="text"
+                           value="@_joinCodeSuffix"
+                           @oninput="OnJoinCodeInput"
+                           placeholder="7K4M9Q"
+                           maxlength="64"
+                           autocomplete="off"
+                           disabled="@(!_quota.CanJoinMore || _joining)"
+                           class="dp-prefix-input" />
+                </div>
 
-                <MudButton Class="dp-btn-primary" FullWidth="true" Disabled="@(!_quota.CanJoinMore || _busy)" OnClick="JoinGroupAsync">
-                    @(_quota.CanJoinMore ? "Join Task Group →" : $"Group Limit Reached ({_quota.JoinedCount}/{_quota.MaxJoined})")
+                <MudButton Class="dp-btn-primary" FullWidth="true" Disabled="@(!_quota.CanJoinMore || _joining || _creating)" OnClick="JoinGroupAsync">
+                    <span class="dp-inline-btn-content">
+                        @if (_joining)
+                        {
+                            <span class="dp-spinner dp-spinner-sm"></span>
+                            <span>Joining Group...</span>
+                        }
+                        else if (!_quota.CanJoinMore)
+                        {
+                            <span>Group Limit Reached (@_quota.JoinedCount/@_quota.MaxJoined)</span>
+                        }
+                        else
+                        {
+                            <span>Join Task Group →</span>
+                        }
+                    </span>
                 </MudButton>
             </MudPaper>
         </MudItem>
@@ -98,18 +148,32 @@ else if (_account is not null && _quota is not null)
                 <div class="dp-eyebrow mb-1" style="color:var(--dp-primary);">CREATE YOUR OWN GROUP</div>
                 <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';font-weight:700;" Class="mb-2">Create a New Task Group</MudText>
                 <p class="dp-subtext mb-4">
-                    Each user can create up to @_quota.MaxCreated Task Group and invite teammates via a shareable code &amp; link.
+                    Each user can create up to @_quota.MaxCreated Task Group. Dayro Pulse automatically randomizes a unique <code>DP-</code> code for you.
                 </p>
 
                 <MudTextField @bind-Value="_groupName" Label="Group Name" Placeholder="e.g. Product Launch Squad"
                               Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Class="mb-3"
-                              Disabled="@(!_quota.CanCreateMore)" />
+                              Disabled="@(!_quota.CanCreateMore || _creating)" />
                 <MudTextField @bind-Value="_groupDesc" Label="Short Description (Optional)"
                               Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Class="mb-4"
-                              Disabled="@(!_quota.CanCreateMore)" />
+                              Disabled="@(!_quota.CanCreateMore || _creating)" />
 
-                <MudButton Class="dp-btn-primary" FullWidth="true" Disabled="@(!_quota.CanCreateMore || _busy)" OnClick="CreateGroupAsync">
-                    @(_quota.CanCreateMore ? "Create Group & Generate Code →" : $"Creation Limit Reached ({_quota.CreatedCount}/{_quota.MaxCreated})")
+                <MudButton Class="dp-btn-primary" FullWidth="true" Disabled="@(!_quota.CanCreateMore || _creating || _joining)" OnClick="CreateGroupAsync">
+                    <span class="dp-inline-btn-content">
+                        @if (_creating)
+                        {
+                            <span class="dp-spinner dp-spinner-sm"></span>
+                            <span>Creating &amp; Generating Code...</span>
+                        }
+                        else if (!_quota.CanCreateMore)
+                        {
+                            <span>Creation Limit Reached (@_quota.CreatedCount/@_quota.MaxCreated)</span>
+                        }
+                        else
+                        {
+                            <span>Create Group &amp; Generate Code →</span>
+                        }
+                    </span>
                 </MudButton>
             </MudPaper>
         </MudItem>
@@ -118,11 +182,14 @@ else if (_account is not null && _quota is not null)
 
 @code {
     private bool _loading = true;
-    private bool _busy;
+    private bool _joining;
+    private bool _creating;
+    private Guid? _openingGroupId;
+    private Guid? _leavingGroupId;
     private AccountContext? _account;
     private GroupQuotaStatusDto? _quota;
 
-    private string _joinCode = string.Empty;
+    private string _joinCodeSuffix = string.Empty;
     private string _groupName = string.Empty;
     private string _groupDesc = string.Empty;
 
@@ -138,10 +205,16 @@ else if (_account is not null && _quota is not null)
         if (_account is not null) _quota = await GroupService.GetQuotaStatusAsync(_account.UserId);
     }
 
+    private void OnJoinCodeInput(ChangeEventArgs e)
+    {
+        _joinCodeSuffix = TokenCrypto.StripJoinCodePrefix(e.Value?.ToString());
+    }
+
     private async Task CreateGroupAsync()
     {
-        if (_account is null) return;
-        _busy = true;
+        if (_account is null || _creating) return;
+        _creating = true;
+        StateHasChanged();
         try
         {
             var res = await GroupService.CreateGroupAsync(_account.UserId, new CreateGroupRequest(_groupName, _groupDesc));
@@ -151,39 +224,56 @@ else if (_account is not null && _quota is not null)
             Snackbar.Add($"Created '{res.Data.Name}'! Share code {res.Data.JoinCode} with your team.", Severity.Success);
             Nav.NavigateTo("/", forceLoad: true);
         }
-        finally { _busy = false; }
+        finally { _creating = false; }
     }
 
     private async Task JoinGroupAsync()
     {
-        if (_account is null) return;
-        _busy = true;
+        if (_account is null || _joining) return;
+        _joining = true;
+        StateHasChanged();
         try
         {
-            var res = await GroupService.JoinGroupByCodeAsync(_account.UserId, _joinCode);
+            var res = await GroupService.JoinGroupByCodeAsync(_account.UserId, _joinCodeSuffix);
             if (!res.IsSuccess || res.Data is null) { Snackbar.Add(res.ErrorMessage ?? "Could not join group.", Severity.Error); return; }
-            _joinCode = string.Empty;
+            _joinCodeSuffix = string.Empty;
             Session.NotifyGroupUpdated();
             Snackbar.Add($"Joined '{res.Data.Name}'!", Severity.Success);
             Nav.NavigateTo("/", forceLoad: true);
         }
-        finally { _busy = false; }
+        finally { _joining = false; }
     }
 
     private async Task OpenGroupAsync(Guid groupId)
     {
-        await Session.SwitchGroupAsync(groupId);
-        Nav.NavigateTo("/", forceLoad: true);
+        if (_openingGroupId is not null) return;
+        _openingGroupId = groupId;
+        StateHasChanged();
+        try
+        {
+            await Session.SwitchGroupAsync(groupId);
+            Nav.NavigateTo("/", forceLoad: true);
+        }
+        catch
+        {
+            _openingGroupId = null;
+        }
     }
 
     private async Task LeaveGroupAsync(Guid groupId)
     {
-        if (_account is null) return;
-        var res = await GroupService.LeaveGroupAsync(_account.UserId, groupId);
-        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Cannot leave group.", Severity.Warning); return; }
-        Session.NotifyGroupUpdated();
-        await ReloadAsync();
-        Snackbar.Add("You left the Task Group.", Severity.Info);
+        if (_account is null || _leavingGroupId is not null) return;
+        _leavingGroupId = groupId;
+        StateHasChanged();
+        try
+        {
+            var res = await GroupService.LeaveGroupAsync(_account.UserId, groupId);
+            if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Cannot leave group.", Severity.Warning); return; }
+            Session.NotifyGroupUpdated();
+            await ReloadAsync();
+            Snackbar.Add("You left the Task Group.", Severity.Info);
+        }
+        finally { _leavingGroupId = null; }
     }
 
     private async Task CopyJoinCodeAsync(string code)
