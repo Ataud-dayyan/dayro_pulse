@@ -1,0 +1,76 @@
+@page "/signup"
+@page "/join/{RouteJoinCode}"
+@attribute [AllowAnonymous]
+
+<PageTitle>Create Account — Dayro Pulse</PageTitle>
+
+<div class="d-flex flex-column align-center text-center mt-4 mb-6">
+    <img src="/images/dayro-pulse-icon.jpg" alt="Dayro Pulse" style="height:52px;width:52px;border-radius:14px;margin-bottom:12px;" />
+    <div class="dp-eyebrow mb-2">DAYRO PULSE · GET STARTED</div>
+    <h1 class="dp-hero-title mb-2">
+        @(string.IsNullOrWhiteSpace(InitialCode) ? "Create your Dayro Pulse account." : "Join your team on Dayro Pulse.")
+    </h1>
+    <p class="dp-subtext" style="max-width:520px;">
+        @(string.IsNullOrWhiteSpace(InitialCode)
+            ? "Create your account and enter a Group Join Code to jump straight into a team — or create your own Task Group."
+            : $"Group code {InitialCode} is pre-filled below. Finish creating your account to join automatically.")
+    </p>
+</div>
+
+<MudContainer MaxWidth="MaxWidth.Small">
+    <MudPaper Class="dp-card pa-6 pa-sm-7" Elevation="0">
+        @if (!string.IsNullOrWhiteSpace(QueryError))
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4">@QueryError</MudAlert>
+        }
+
+        <form method="post" action="/auth/signup">
+            <div class="mb-3">
+                <label class="dp-eyebrow d-block mb-1" for="displayName">FULL NAME</label>
+                <input id="displayName" name="displayName" type="text" required placeholder="e.g. Ataud Dayyan" class="dp-input" />
+            </div>
+
+            <div class="mb-3">
+                <label class="dp-eyebrow d-block mb-1" for="username">USERNAME (HANDLE)</label>
+                <input id="username" name="username" type="text" required placeholder="e.g. dayyan" class="dp-input" />
+            </div>
+
+            <div class="mb-3">
+                <label class="dp-eyebrow d-block mb-1" for="email">EMAIL ADDRESS</label>
+                <input id="email" name="email" type="email" required placeholder="you@example.com" class="dp-input" />
+            </div>
+
+            <div class="mb-4">
+                <label class="dp-eyebrow d-block mb-1" for="password">PASSWORD (MIN 6 CHARS)</label>
+                <input id="password" name="password" type="password" required minlength="6" placeholder="Create a secure password" class="dp-input" />
+            </div>
+
+            <div class="pa-4 mb-5" style="border-radius:12px;border:1px dashed var(--dp-amber);background:var(--dp-surface-elevated);">
+                <label class="dp-eyebrow d-block mb-1" for="joinCode" style="color:var(--dp-amber);">UNIQUE GROUP CODE (OPTIONAL)</label>
+                <input id="joinCode" name="joinCode" type="text" value="@InitialCode"
+                       placeholder="e.g. DP-7K4M9Q (leave blank to create your own group)" class="dp-input" />
+                <div class="dp-subtext mt-1" style="font-size:12px;">
+                    Have a code or link from a teammate? Enter it here to join their Task Group automatically.
+                </div>
+            </div>
+
+            <button type="submit" class="mud-button-root mud-button mud-button-filled dp-btn-primary"
+                    style="width:100%;border:none;cursor:pointer;font-size:15px;">
+                @(string.IsNullOrWhiteSpace(InitialCode) ? "Create Account →" : $"Sign Up & Join {InitialCode} →")
+            </button>
+        </form>
+
+        <div class="text-center mt-5 pt-4" style="border-top:1px solid var(--dp-border);">
+            <span class="dp-subtext">Already have an account? </span>
+            <a href="/login" style="color:var(--dp-primary);font-weight:600;text-decoration:none;">Sign in &rarr;</a>
+        </div>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    [Parameter] public string? RouteJoinCode { get; set; }
+    [SupplyParameterFromQuery(Name = "code")] public string? QueryCode { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? QueryError { get; set; }
+
+    private string InitialCode => (RouteJoinCode ?? QueryCode ?? string.Empty).Trim().ToUpperInvariant();
+}

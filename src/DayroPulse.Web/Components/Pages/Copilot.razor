@@ -1,0 +1,285 @@
+@page "/copilot"
+@attribute [Authorize]
+@inject CurrentSessionService Session
+@inject IAiAssistantService AiAssistant
+@inject IGroupMemoryService MemoryService
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>AI Copilot &amp; Shared Memory — Dayro Pulse</PageTitle>
+
+@if (_actor is not null)
+{
+    <div class="d-flex flex-wrap justify-space-between align-end mb-5 gap-3">
+        <div>
+            <div class="dp-eyebrow mb-1">@_actor.TaskGroupName · PERSONAL CHAT + SHARED GROUP MEMORY</div>
+            <h1 class="dp-page-title">Dayro Pulse AI Copilot</h1>
+        </div>
+        <div class="d-flex align-center gap-2">
+            <MudChip T="string" Variant="Variant.Outlined" Color="@(AiAssistant.IsAvailable ? Color.Success : Color.Warning)">
+                @AiAssistant.ProviderStatusMessage
+            </MudChip>
+            @if (_messages.Count > 0)
+            {
+                <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="ClearChatAsync">Clear My Chat</MudButton>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_lastError))
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="@(() => _lastError = null)">
+            @_lastError
+        </MudAlert>
+    }
+
+    <MudGrid Spacing="4">
+        @* Left: Personal Private AI Chat (backed by the group's Shared Memory) *@
+        <MudItem xs="12" md="7">
+            <MudPaper Class="dp-card pa-5" Elevation="0" Style="min-height:480px;display:flex;flex-direction:column;">
+                <div style="flex:1;overflow-y:auto;max-height:500px;" class="mb-4">
+                    @if (_messages.Count == 0)
+                    {
+                        <div class="pa-6 text-center">
+                            <div class="dp-eyebrow mb-2" style="color:var(--dp-primary);">YOUR PRIVATE THREAD · POWERED BY @_memories.Count SHARED GROUP MEMORIES</div>
+                            <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';" Class="mb-4">
+                                Ask about tasks, workload, or teach Dayro Pulse something the whole group should remember.
+                            </MudText>
+                            <div class="d-flex flex-wrap justify-center gap-2">
+                                <MudButton Class="dp-btn-ghost" Size="Size.Small" Disabled="@(_busy || !AiAssistant.IsAvailable)"
+                                           OnClick="@(() => QuickSendAsync("Summarize our overdue tasks and current team workload."))">
+                                    Summarize overdue &amp; workload
+                                </MudButton>
+                                <MudButton Class="dp-btn-ghost" Size="Size.Small" Disabled="@(_busy || !AiAssistant.IsAvailable)"
+                                           OnClick="@(() => QuickSendAsync("Remember for the whole group that weekly standups happen every Friday at 5pm."))">
+                                    Teach shared memory
+                                </MudButton>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        @foreach (var turn in _messages)
+                        {
+                            var isUser = turn.Role == "user";
+                            <div class="mb-3 d-flex @(isUser ? "justify-end" : "justify-start")">
+                                <div class="pa-3 pa-sm-4" style="@(isUser ? "max-width:84%;border-radius:14px;background:var(--dp-primary);color:var(--dp-primary-text);" : "max-width:88%;border-radius:14px;background:var(--dp-surface-elevated);border:1px solid var(--dp-border);")">
+                                    <div class="dp-eyebrow mb-1" style="opacity:0.75;color:inherit;">@(isUser ? $"@{_actor.Username} (PRIVATE)" : "DAYRO PULSE AI")</div>
+                                    <MudText Typo="Typo.body2" Style="white-space:pre-wrap;color:inherit;">@turn.Content</MudText>
+                                </div>
+                            </div>
+                        }
+                        @if (_busy)
+                        {
+                            <div class="d-flex align-center gap-2 pa-2">
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                                <span class="dp-eyebrow">THINKING WITH GROUP MEMORY...</span>
+                            </div>
+                        }
+                    }
+                </div>
+
+                <form @onsubmit="SendAsync" @onsubmit:preventDefault="true" class="d-flex gap-2 align-center">
+                    <MudTextField @bind-Value="_input" Immediate="true" Placeholder="Ask Dayro Pulse AI..."
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Disabled="@(_busy || !AiAssistant.IsAvailable)" />
+                    <MudButton ButtonType="ButtonType.Submit" Class="dp-btn-primary"
+                               Disabled="@(_busy || !AiAssistant.IsAvailable || string.IsNullOrWhiteSpace(_input))">
+                        @(_busy ? "..." : "Send →")
+                    </MudButton>
+                </form>
+            </MudPaper>
+        </MudItem>
+
+        @* Right: Shared Group AI Memory Bank + Approval Queue *@
+        <MudItem xs="12" md="5">
+            <MudPaper Class="dp-card pa-5" Elevation="0">
+                <div class="d-flex gap-2 mb-4">
+                    <MudButton Class="@(_sideTab == 0 ? "dp-btn-primary" : "dp-btn-ghost")" Size="Size.Small" OnClick="@(() => _sideTab = 0)">
+                        Shared Memory (@_memories.Count)
+                    </MudButton>
+                    <MudButton Class="@(_sideTab == 1 ? "dp-btn-primary" : "dp-btn-ghost")" Size="Size.Small" OnClick="@(() => _sideTab = 1)">
+                        Approvals (@_proposals.Count)
+                    </MudButton>
+                </div>
+
+                @if (_sideTab == 0)
+                {
+                    <p class="dp-subtext mb-3" style="font-size:12.5px;">
+                        Every member in <strong>@_actor.TaskGroupName</strong> shares this AI Memory Bank. Other Task Groups cannot see it.
+                    </p>
+
+                    <div class="d-flex gap-2 mb-3">
+                        <MudSelect T="MemoryCategory" @bind-Value="_memCategory" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:130px;">
+                            @foreach (var c in Enum.GetValues<MemoryCategory>()) { <MudSelectItem Value="@c">@c</MudSelectItem> }
+                        </MudSelect>
+                        <MudTextField @bind-Value="_memContent" Placeholder="Add a shared group fact, deadline, or skill..."
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
+                    </div>
+                    <MudButton Class="dp-btn-ghost mb-4" FullWidth="true" Size="Size.Small" OnClick="AddMemoryAsync">+ Save to Shared Group Memory</MudButton>
+
+                    @if (_memories.Count == 0)
+                    {
+                        <p class="dp-subtext text-center pa-4">No shared memories yet. Add one above or ask the AI to remember something!</p>
+                    }
+                    else
+                    {
+                        <div style="max-height:360px;overflow-y:auto;">
+                            @foreach (var m in _memories)
+                            {
+                                <div class="dp-task-card">
+                                    <div class="d-flex justify-space-between align-center mb-1">
+                                        <span class="dp-eyebrow" style="color:var(--dp-amber);">@m.Category @(m.IsPinned ? "★ PINNED" : "")</span>
+                                        <div class="d-flex gap-1">
+                                            @if (_actor.IsAdminOrOwner)
+                                            {
+                                                <button type="button" class="dp-icon-btn" style="width:26px;height:26px;" title="Pin/Unpin" @onclick="@(() => PinMemoryAsync(m.Id))">
+                                                    <MudIcon Icon="@Icons.Material.Outlined.PushPin" Size="Size.Small" />
+                                                </button>
+                                            }
+                                            @if (_actor.IsAdminOrOwner || m.CreatedByUserId == _actor.UserId)
+                                            {
+                                                <button type="button" class="dp-icon-btn" style="width:26px;height:26px;" title="Delete memory" @onclick="@(() => DeleteMemoryAsync(m.Id))">
+                                                    <MudIcon Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" />
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                    <MudText Typo="Typo.body2">@m.Content</MudText>
+                                    <MudText Typo="Typo.caption" Style="color:var(--dp-muted);">Saved by @m.CreatedByName</MudText>
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+                else
+                {
+                    <p class="dp-subtext mb-3" style="font-size:12.5px;">
+                        All AI-proposed tasks, status updates, and shared memory additions require your approval here.
+                    </p>
+                    @if (_proposals.Count == 0)
+                    {
+                        <p class="dp-subtext text-center pa-4">No pending proposals.</p>
+                    }
+                    else
+                    {
+                        @foreach (var p in _proposals)
+                        {
+                            <div class="dp-task-card">
+                                <div class="dp-eyebrow mb-1" style="color:var(--dp-primary);">@p.ActionType</div>
+                                <MudText Typo="Typo.subtitle2" Style="font-weight:600;">@p.Title</MudText>
+                                <MudText Typo="Typo.body2" Style="color:var(--dp-muted);" Class="mt-1 mb-3">@p.Summary</MudText>
+                                <div class="d-flex gap-2">
+                                    <MudButton Class="dp-btn-primary" Size="Size.Small" OnClick="@(() => ApproveAsync(p.Id))">Approve</MudButton>
+                                    <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="@(() => RejectAsync(p.Id))">Reject</MudButton>
+                                </div>
+                            </div>
+                        }
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private GroupActorContext? _actor;
+    private int _sideTab;
+    private List<AiChatTurnDto> _messages = [];
+    private IReadOnlyList<GroupAiMemoryDto> _memories = [];
+    private IReadOnlyList<AgentProposalDto> _proposals = [];
+
+    private string _input = string.Empty, _memContent = string.Empty;
+    private MemoryCategory _memCategory = MemoryCategory.Fact;
+    private string? _lastError;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = await Session.GetActiveGroupActorAsync();
+        if (_actor is null) { Nav.NavigateTo("/groups"); return; }
+        await ReloadSideAsync();
+        _messages = (await AiAssistant.GetPersonalHistoryAsync(_actor)).ToList();
+    }
+
+    private async Task ReloadSideAsync()
+    {
+        if (_actor is null) return;
+        _memories = await MemoryService.GetMemoriesAsync(_actor);
+        _proposals = await AiAssistant.GetPendingProposalsAsync(_actor);
+    }
+
+    private async Task QuickSendAsync(string text) { _input = text; await SendAsync(); }
+
+    private async Task SendAsync()
+    {
+        if (_actor is null || _busy || string.IsNullOrWhiteSpace(_input)) return;
+        var text = _input.Trim();
+        _input = string.Empty;
+        _lastError = null;
+        _messages.Add(new AiChatTurnDto("user", text, DateTime.UtcNow));
+        _busy = true;
+        StateHasChanged();
+
+        try
+        {
+            var res = await AiAssistant.ChatAsync(_actor, text);
+            if (!res.IsSuccess || res.Data is null)
+            {
+                _lastError = res.ErrorMessage ?? "AI Copilot error.";
+                _messages.Add(new AiChatTurnDto("assistant", $"⚠️ {_lastError}", DateTime.UtcNow));
+                return;
+            }
+            _messages.Add(res.Data);
+            await ReloadSideAsync();
+            if (_proposals.Count > 0) _sideTab = 1;
+        }
+        finally { _busy = false; StateHasChanged(); }
+    }
+
+    private async Task ClearChatAsync()
+    {
+        if (_actor is null) return;
+        await AiAssistant.ClearPersonalHistoryAsync(_actor);
+        _messages.Clear();
+        Snackbar.Add("Personal chat cleared (Shared Group Memory stays intact).", Severity.Info);
+    }
+
+    private async Task AddMemoryAsync()
+    {
+        if (_actor is null || string.IsNullOrWhiteSpace(_memContent)) return;
+        var res = await MemoryService.AddMemoryAsync(_actor, _memCategory, _memContent);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        _memContent = string.Empty;
+        await ReloadSideAsync();
+        Snackbar.Add("Saved to Shared Group AI Memory!", Severity.Success);
+    }
+
+    private async Task PinMemoryAsync(Guid id)
+    {
+        if (_actor is null) return;
+        await MemoryService.TogglePinAsync(_actor, id);
+        await ReloadSideAsync();
+    }
+
+    private async Task DeleteMemoryAsync(Guid id)
+    {
+        if (_actor is null) return;
+        await MemoryService.DeleteMemoryAsync(_actor, id);
+        await ReloadSideAsync();
+    }
+
+    private async Task ApproveAsync(Guid id)
+    {
+        if (_actor is null) return;
+        var res = await AiAssistant.ApproveProposalAsync(_actor, id);
+        Snackbar.Add(res.IsSuccess ? "Approved & executed!" : (res.ErrorMessage ?? "Blocked."), res.IsSuccess ? Severity.Success : Severity.Error);
+        await ReloadSideAsync();
+    }
+
+    private async Task RejectAsync(Guid id)
+    {
+        if (_actor is null) return;
+        await AiAssistant.RejectProposalAsync(_actor, id);
+        await ReloadSideAsync();
+    }
+}

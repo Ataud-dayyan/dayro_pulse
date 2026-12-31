@@ -1,0 +1,380 @@
+@page "/tasks"
+@attribute [Authorize]
+@inject CurrentSessionService Session
+@inject ITaskService TaskService
+@inject IGroupService GroupService
+@inject IWorkloadService WorkloadService
+@inject IAiAssistantService AiAssistant
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>Tasks — Dayro Pulse</PageTitle>
+
+@if (_actor is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <div class="d-flex flex-wrap justify-space-between align-end mb-5 gap-3">
+        <div>
+            <div class="dp-eyebrow mb-1">@_actor.TaskGroupName · TASK ALLOCATION</div>
+            <h1 class="dp-page-title">Task Board</h1>
+        </div>
+        <div class="d-flex flex-wrap align-center gap-2">
+            <MudButton Class="@(_kanbanView ? "dp-btn-primary" : "dp-btn-ghost")" Size="Size.Small" OnClick="@(() => _kanbanView = true)">Board</MudButton>
+            <MudButton Class="@(!_kanbanView ? "dp-btn-primary" : "dp-btn-ghost")" Size="Size.Small" OnClick="@(() => _kanbanView = false)">List</MudButton>
+            @if (_actor.CanAssignTasks)
+            {
+                <MudButton Class="dp-btn-primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenCreateDrawerAsync">New Task</MudButton>
+            }
+        </div>
+    </div>
+
+    <MudPaper Class="dp-card pa-4 mb-5" Elevation="0">
+        <div class="d-flex flex-wrap align-center gap-3">
+            <div style="flex:1;min-width:200px;">
+                <MudTextField @bind-Value="_search" Placeholder="Search title or username..." Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" DebounceInterval="300"
+                              OnDebounceIntervalElapsed="@(async _ => await LoadTasksAsync())" />
+            </div>
+            <div style="min-width:180px;">
+                <MudSelect T="Guid?" Value="_filterTrackId" ValueChanged="OnTrackChanged" Placeholder="All Tracks" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                    @foreach (var tr in _tracks) { <MudSelectItem T="Guid?" Value="@tr.Id">@tr.Name</MudSelectItem> }
+                </MudSelect>
+            </div>
+            <MudChip T="string" Variant="@(_onlyMine ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" OnClick="ToggleMineAsync">My Tasks</MudChip>
+            <MudChip T="string" Variant="@(_onlyOverdue ? Variant.Filled : Variant.Outlined)" Color="Color.Error" OnClick="ToggleOverdueAsync">Overdue</MudChip>
+            @if (_kanbanView)
+            {
+                <MudChip T="string" Variant="@(_showBacklog ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _showBacklog = !_showBacklog)">
+                    @(_showBacklog ? "Hide Backlog" : $"Backlog ({_tasks.Count(t => t.Status == WorkTaskStatus.Backlog)})")
+                </MudChip>
+            }
+        </div>
+    </MudPaper>
+
+    @if (_kanbanView)
+    {
+        var cols = _showBacklog
+            ? new[] { WorkTaskStatus.Backlog, WorkTaskStatus.Todo, WorkTaskStatus.InProgress, WorkTaskStatus.InReview, WorkTaskStatus.Done }
+            : new[] { WorkTaskStatus.Todo, WorkTaskStatus.InProgress, WorkTaskStatus.InReview, WorkTaskStatus.Done };
+
+        <div class="dp-kanban-grid">
+            @foreach (var status in cols)
+            {
+                var items = _tasks.Where(t => t.Status == status).ToList();
+                <div class="dp-kanban-col">
+                    <div class="d-flex justify-space-between align-center mb-3 px-1">
+                        <span class="dp-eyebrow">@FormatStatus(status)</span>
+                        <span class="dp-eyebrow">@items.Count</span>
+                    </div>
+
+                    @if (items.Count == 0)
+                    {
+                        <div class="pa-4 text-center dp-subtext" style="opacity:0.55;font-size:13px;">Empty</div>
+                    }
+                    else
+                    {
+                        @foreach (var task in items)
+                        {
+                            <div class="dp-task-card">
+                                <div class="d-flex justify-space-between align-center mb-2">
+                                    <div class="d-flex align-center gap-2">
+                                        <span style="@($"width:8px;height:8px;border-radius:50%;background:{task.TrackColorHex};")"></span>
+                                        <span class="dp-eyebrow">@task.TrackName</span>
+                                    </div>
+                                    <span style="@($"font-family:'JetBrains Mono';font-size:11px;color:{PriorityColor(task.Priority)};")">@task.Priority</span>
+                                </div>
+
+                                <a href="@($"/tasks/{task.Id}")" style="font-weight:600;font-size:14.5px;color:inherit;text-decoration:none;display:block;" class="mb-3">
+                                    @task.Title
+                                </a>
+
+                                <div class="d-flex justify-space-between align-center gap-2">
+                                    <div class="d-flex flex-wrap gap-1">
+                                        @if (task.Assignees.Count == 0)
+                                        {
+                                            <span class="dp-subtext" style="font-size:12px;">Unassigned</span>
+                                        }
+                                        else
+                                        {
+                                            @foreach (var a in task.Assignees)
+                                            {
+                                                <span style="font-family:'JetBrains Mono';font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--dp-border-strong);">@@@a.Username</span>
+                                            }
+                                        }
+                                    </div>
+                                    <div class="d-flex align-center gap-1">
+                                        <span style="@($"font-size:11px;{(task.IsOverdue ? "color:#f87171;font-weight:600;" : "color:var(--dp-muted);")}")">
+                                            @(task.DueDateUtc?.ToString("dd MMM") ?? "")
+                                        </span>
+                                        <button type="button" class="dp-icon-btn" style="width:28px;height:28px;" title="Copy for WhatsApp" @onclick="@(() => CopyWhatsAppAsync(task))">
+                                            <MudIcon Icon="@Icons.Material.Outlined.ContentCopy" Size="Size.Small" />
+                                        </button>
+                                        @if (task.Status != WorkTaskStatus.Done && (_actor.IsAdminOrOwner || task.Assignees.Any(a => a.UserId == _actor.UserId)))
+                                        {
+                                            <button type="button" class="dp-icon-btn" style="width:28px;height:28px;border-color:var(--dp-primary);" title="Advance stage" @onclick="@(() => AdvanceAsync(task))">
+                                                <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" />
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <MudPaper Class="dp-card pa-4" Elevation="0">
+            <MudTable Items="_tasks" Hover="true" Elevation="0" HorizontalScrollbar="true">
+                <HeaderContent>
+                    <MudTh>Task</MudTh><MudTh>Track</MudTh><MudTh>Assignees</MudTh><MudTh>Status</MudTh><MudTh>Due</MudTh><MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd><a href="@($"/tasks/{context.Id}")" style="color:inherit;font-weight:600;text-decoration:none;">@context.Title</a></MudTd>
+                    <MudTd>@context.TrackName</MudTd>
+                    <MudTd>@(context.Assignees.Count > 0 ? string.Join(", ", context.Assignees.Select(a => "@" + a.Username)) : "Unassigned")</MudTd>
+                    <MudTd>@FormatStatus(context.Status)</MudTd>
+                    <MudTd><MudText Color="@(context.IsOverdue ? Color.Error : Color.Inherit)">@(context.DueDateUtc?.ToString("dd MMM yyyy") ?? "—")</MudText></MudTd>
+                    <MudTd>
+                        <button type="button" class="dp-icon-btn" style="width:28px;height:28px;" title="Copy for WhatsApp" @onclick="@(() => CopyWhatsAppAsync(context))">
+                            <MudIcon Icon="@Icons.Material.Outlined.ContentCopy" Size="Size.Small" />
+                        </button>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    }
+
+    @* Native High-Z-Index Create Task Slide-Over Drawer (Owner & Admin Only) *@
+    @if (_showCreateDrawer && _actor.CanAssignTasks)
+    {
+        <div class="dp-slide-backdrop" @onclick="@(() => _showCreateDrawer = false)"></div>
+        <aside class="dp-slide-drawer dp-slide-right" style="overflow-y:auto;" role="dialog" aria-label="Create Task">
+            <div class="d-flex justify-space-between align-center mb-4">
+                <div>
+                    <div class="dp-eyebrow">ALLOCATE TASK · @_actor.TaskGroupName</div>
+                    <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';font-weight:700;">New Task</MudText>
+                </div>
+                <button type="button" class="dp-icon-btn" aria-label="Close" @onclick="@(() => _showCreateDrawer = false)">
+                    <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+                </button>
+            </div>
+
+            <div class="pa-3 mb-4" style="border-radius:12px;border:1px dashed var(--dp-primary);background:var(--dp-surface-elevated);">
+                <div class="d-flex justify-space-between align-center mb-2">
+                    <span class="dp-eyebrow" style="color:var(--dp-primary);">AI SMART AUTO-FILL (USES SHARED MEMORY)</span>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(_aiBusy || !AiAssistant.IsAvailable)" OnClick="RunAutoFillAsync">
+                        @(_aiBusy ? "Filling..." : "Auto-Fill")
+                    </MudButton>
+                </div>
+                <MudTextField @bind-Value="_aiPrompt" Placeholder="Paste a note or WhatsApp message..." Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Disabled="@(!AiAssistant.IsAvailable)" />
+                @if (!string.IsNullOrWhiteSpace(_aiReasoning))
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Success" Class="mt-1 d-block">@_aiReasoning</MudText>
+                }
+            </div>
+
+            <MudTextField @bind-Value="_newTitle" Label="Task Title" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Class="mb-3" Required="true" />
+            <MudTextField @bind-Value="_newDesc" Label="Description / Notes" Lines="3" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Class="mb-3" />
+
+            <MudGrid Spacing="2" Class="mb-3">
+                <MudItem xs="6">
+                    <MudSelect T="Guid?" @bind-Value="_newTrackId" Label="Track" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                        @foreach (var tr in _tracks) { <MudSelectItem T="Guid?" Value="@tr.Id">@tr.Name</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6">
+                    <MudSelect T="Guid?" @bind-Value="_newCycleId" Label="Cycle (Optional)" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                        @foreach (var cy in _cycles) { <MudSelectItem T="Guid?" Value="@cy.Id">@cy.Name</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6">
+                    <MudSelect T="TaskPriority" @bind-Value="_newPriority" Label="Priority" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var p in Enum.GetValues<TaskPriority>()) { <MudSelectItem Value="@p">@p</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6">
+                    <MudNumericField T="int" Value="_newEffort" ValueChanged="OnEffortChanged" Label="Effort (1-20)" Min="1" Max="20" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudDatePicker @bind-Date="_newDueDate" Label="Due Date (Optional)" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                </MudItem>
+            </MudGrid>
+
+            <MudSelect T="Guid" Label="Assign to One or Multiple Members" MultiSelection="true" Class="mb-2"
+                       SelectedValues="_selectedAssignees" SelectedValuesChanged="OnAssigneesChanged"
+                       Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => _members.FirstOrDefault(m => m.UserId == id) is { } m ? $"@{m.Username} ({m.DisplayName})" : id.ToString())">
+                @foreach (var m in _members)
+                {
+                    <MudSelectItem Value="@m.UserId">@@@m.Username — @m.DisplayName [@m.Status]</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_recs.Count > 0)
+            {
+                <div class="mb-3">
+                    <span class="dp-eyebrow">RECOMMENDED (LEAST LOADED)</span>
+                    <div class="d-flex flex-wrap gap-1 mt-1">
+                        @foreach (var r in _recs)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined" OnClick="@(() => AddRecAsync(r.UserId))">
+                                + @@@r.Username (@r.ProjectedUtilizationPercent%)
+                            </MudChip>
+                        }
+                    </div>
+                </div>
+            }
+
+            @foreach (var w in _warnings)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@w.Message</MudAlert>
+            }
+
+            <MudSwitch T="bool" @bind-Value="_newIsPrivate" Label="Private (Owner/Admins &amp; Assignees only)" Color="Color.Warning" Class="mb-4" />
+
+            <MudButton Class="dp-btn-primary" FullWidth="true" OnClick="CreateTaskAsync">Create &amp; Allocate Task &rarr;</MudButton>
+        </aside>
+    }
+}
+
+@code {
+    private GroupActorContext? _actor;
+    private bool _kanbanView = true, _showBacklog, _showCreateDrawer;
+    private IReadOnlyList<TaskDetailDto> _tasks = [];
+    private IReadOnlyList<TrackDto> _tracks = [];
+    private IReadOnlyList<CycleDto> _cycles = [];
+    private IReadOnlyList<GroupMemberDto> _members = [];
+
+    private string? _search;
+    private Guid? _filterTrackId;
+    private bool _onlyMine, _onlyOverdue;
+
+    private string _aiPrompt = string.Empty, _newTitle = string.Empty, _newDesc = string.Empty;
+    private string? _aiReasoning;
+    private bool _aiBusy, _newIsPrivate;
+    private Guid? _newTrackId, _newCycleId;
+    private TaskPriority _newPriority = TaskPriority.Medium;
+    private int _newEffort = 3;
+    private DateTime? _newDueDate;
+    private IReadOnlyCollection<Guid> _selectedAssignees = new HashSet<Guid>();
+    private IReadOnlyList<AssigneeRecommendationDto> _recs = [];
+    private IReadOnlyList<OverallocationWarningDto> _warnings = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = await Session.GetActiveGroupActorAsync();
+        if (_actor is null) { Nav.NavigateTo("/groups"); return; }
+
+        _tracks = await GroupService.GetTracksAsync(_actor);
+        _cycles = await GroupService.GetCyclesAsync(_actor);
+        _members = await GroupService.GetMembersAsync(_actor);
+        _newTrackId = _tracks.FirstOrDefault()?.Id;
+        await LoadTasksAsync();
+    }
+
+    private async Task LoadTasksAsync()
+    {
+        if (_actor is null) return;
+        _tasks = await TaskService.GetTasksAsync(_actor, new TaskQueryFilter(
+            Search: _search, TrackId: _filterTrackId,
+            AssigneeId: _onlyMine ? _actor.UserId : null, OnlyOverdue: _onlyOverdue));
+    }
+
+    private async Task OnTrackChanged(Guid? id) { _filterTrackId = id; await LoadTasksAsync(); }
+    private async Task ToggleMineAsync() { _onlyMine = !_onlyMine; await LoadTasksAsync(); }
+    private async Task ToggleOverdueAsync() { _onlyOverdue = !_onlyOverdue; await LoadTasksAsync(); }
+
+    private async Task OpenCreateDrawerAsync() { _showCreateDrawer = true; await RefreshHintsAsync(); }
+    private async Task OnEffortChanged(int e) { _newEffort = e; await RefreshHintsAsync(); }
+    private async Task OnAssigneesChanged(IReadOnlyCollection<Guid> ids) { _selectedAssignees = ids.ToHashSet(); await RefreshHintsAsync(); }
+
+    private async Task AddRecAsync(Guid uid)
+    {
+        var set = _selectedAssignees.ToHashSet();
+        set.Add(uid);
+        _selectedAssignees = set;
+        await RefreshHintsAsync();
+    }
+
+    private async Task RefreshHintsAsync()
+    {
+        if (_actor is null) return;
+        _recs = await WorkloadService.RecommendAssigneesAsync(_actor, _newEffort, 3);
+        _warnings = await WorkloadService.EvaluateAssignmentWarningsAsync(_actor, _selectedAssignees.ToList(), _newEffort);
+    }
+
+    private async Task RunAutoFillAsync()
+    {
+        if (_actor is null) return;
+        _aiBusy = true;
+        try
+        {
+            var res = await AiAssistant.AutoFillTaskFromTextAsync(_actor, _aiPrompt);
+            if (!res.IsSuccess || res.Data is null) { Snackbar.Add(res.ErrorMessage ?? "Auto-Fill failed.", Severity.Warning); return; }
+            _newTitle = res.Data.Title;
+            _newDesc = res.Data.Description;
+            _newPriority = res.Data.Priority;
+            _newEffort = res.Data.EffortPoints;
+            _newDueDate = res.Data.DueDateUtc;
+            if (res.Data.SuggestedTrackId.HasValue) _newTrackId = res.Data.SuggestedTrackId;
+            _selectedAssignees = res.Data.SuggestedAssigneeIds.ToHashSet();
+            _aiReasoning = res.Data.Reasoning;
+            await RefreshHintsAsync();
+            Snackbar.Add("Draft populated from shared group memory!", Severity.Success);
+        }
+        finally { _aiBusy = false; }
+    }
+
+    private async Task CreateTaskAsync()
+    {
+        if (_actor is null) return;
+        var res = await TaskService.CreateTaskAsync(_actor, new CreateTaskRequest(
+            _newTitle, _newDesc, _newPriority, _newEffort, _newDueDate, _newTrackId, _newCycleId, _newIsPrivate, _selectedAssignees.ToList()));
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        _newTitle = _newDesc = _aiPrompt = string.Empty;
+        _aiReasoning = null;
+        _selectedAssignees = new HashSet<Guid>();
+        _showCreateDrawer = false;
+        await LoadTasksAsync();
+        Snackbar.Add("Task created and allocated!", Severity.Success);
+    }
+
+    private async Task AdvanceAsync(TaskDetailDto task)
+    {
+        if (_actor is null) return;
+        var next = (WorkTaskStatus)Math.Min((int)WorkTaskStatus.Done, (int)task.Status + 1);
+        var res = await TaskService.UpdateStatusAsync(_actor, task.Id, next);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Blocked.", Severity.Warning); return; }
+        await LoadTasksAsync();
+    }
+
+    private async Task CopyWhatsAppAsync(TaskDetailDto task)
+    {
+        if (_actor is null) return;
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", TaskService.FormatTaskForWhatsApp(task, _actor.TaskGroupName, Nav.BaseUri));
+        Snackbar.Add("WhatsApp task update copied!", Severity.Success);
+    }
+
+    private static string FormatStatus(WorkTaskStatus s) => s switch
+    {
+        WorkTaskStatus.Todo => "To Do",
+        WorkTaskStatus.InProgress => "In Progress",
+        WorkTaskStatus.InReview => "In Review",
+        _ => s.ToString()
+    };
+
+    private static string PriorityColor(TaskPriority p) => p switch
+    {
+        TaskPriority.Urgent => "#f87171",
+        TaskPriority.High => "#eea33b",
+        TaskPriority.Medium => "#14b8a6",
+        _ => "var(--dp-muted)"
+    };
+}

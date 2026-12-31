@@ -1,0 +1,262 @@
+@page "/team"
+@page "/group"
+@page "/workload"
+@attribute [Authorize]
+@inject CurrentSessionService Session
+@inject IWorkloadService WorkloadService
+@inject IGroupService GroupService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>Group Hub — Dayro Pulse</PageTitle>
+
+@if (_actor is not null && _activeGroup is not null)
+{
+    <div class="d-flex flex-wrap justify-space-between align-end mb-6 gap-3">
+        <div>
+            <div class="dp-eyebrow mb-1">@_actor.TaskGroupName · PEOPLE &amp; CAPACITY</div>
+            <h1 class="dp-page-title">Group Hub</h1>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <MudButton Class="@(_tab == 0 ? "dp-btn-primary" : "dp-btn-ghost")" Size="Size.Small" OnClick="@(() => _tab = 0)">Workload</MudButton>
+            <MudButton Class="@(_tab == 1 ? "dp-btn-primary" : "dp-btn-ghost")" Size="Size.Small" OnClick="@(() => _tab = 1)">Members (@_members.Count)</MudButton>
+            <MudButton Class="@(_tab == 2 ? "dp-btn-primary" : "dp-btn-ghost")" Size="Size.Small" OnClick="@(() => _tab = 2)">Tracks &amp; Cycles</MudButton>
+        </div>
+    </div>
+
+    @if (_tab == 0)
+    {
+        <MudGrid Spacing="3">
+            @foreach (var w in _workload)
+            {
+                <MudItem xs="12" sm="6" md="4">
+                    <MudPaper Class="dp-card pa-5" Elevation="0">
+                        <div class="d-flex justify-space-between align-start mb-2">
+                            <div>
+                                <div class="dp-eyebrow">@w.Role</div>
+                                <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';font-weight:700;">@@@w.Username</MudText>
+                                <MudText Typo="Typo.caption" Style="color:var(--dp-muted);">@w.DisplayName</MudText>
+                            </div>
+                            <MudChip T="string" Size="Size.Small" Color="@BandColor(w.UtilizationBand)" Variant="Variant.Outlined">@w.UtilizationBand</MudChip>
+                        </div>
+                        <MudProgressLinear Value="@Math.Min(100, w.UtilizationPercent)" Color="@BandColor(w.UtilizationBand)" Size="Size.Medium" Rounded="true" Class="my-4" />
+                        <div class="d-flex justify-space-between">
+                            <MudText Typo="Typo.body2"><strong>@w.ActiveEffortPoints / @w.WeeklyCapacityPoints</strong> pts (@w.UtilizationPercent%)</MudText>
+                            <MudText Typo="Typo.caption" Color="@(w.OverdueTaskCount > 0 ? Color.Error : Color.Inherit)">
+                                @w.ActiveTaskCount open · @w.OverdueTaskCount overdue
+                            </MudText>
+                        </div>
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+    else if (_tab == 1)
+    {
+        <MudPaper Class="dp-card pa-5 mb-5" Elevation="0">
+            <div class="d-flex flex-wrap justify-space-between align-center gap-3">
+                <div>
+                    <div class="dp-eyebrow mb-1">INVITE TEAMMATES VIA CODE OR LINK</div>
+                    <div class="d-flex flex-wrap align-center gap-2">
+                        <span class="dp-code-pill">@_activeGroup.JoinCode @(_activeGroup.IsJoinCodeLocked ? "(LOCKED)" : "")</span>
+                        <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="CopyCodeAsync">Copy Code</MudButton>
+                        <MudButton Class="dp-btn-primary" Size="Size.Small" OnClick="CopyInviteLinkAsync">Copy Invite Link</MudButton>
+                    </div>
+                </div>
+                @if (_actor.IsAdminOrOwner)
+                {
+                    <div class="d-flex gap-2">
+                        <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="RotateCodeAsync">Rotate Code</MudButton>
+                        <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="ToggleLockAsync">
+                            @(_activeGroup.IsJoinCodeLocked ? "Unlock Joining" : "Lock Joining")
+                        </MudButton>
+                    </div>
+                }
+            </div>
+        </MudPaper>
+
+        <MudPaper Class="dp-card pa-4" Elevation="0">
+            <MudTable Items="_members" Hover="true" Elevation="0" HorizontalScrollbar="true">
+                <HeaderContent>
+                    <MudTh>Member</MudTh><MudTh>Role</MudTh><MudTh>Status</MudTh><MudTh>Capacity</MudTh>
+                    @if (_actor.IsOwner) { <MudTh>Owner Controls</MudTh> }
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>
+                        <div style="font-weight:600;">@context.DisplayName <span style="font-family:'JetBrains Mono';color:var(--dp-muted);">(@@@context.Username)</span></div>
+                        <MudText Typo="Typo.caption" Style="color:var(--dp-muted);">@context.Email</MudText>
+                    </MudTd>
+                    <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.Role == GroupRole.Owner ? Color.Primary : context.Role == GroupRole.Admin ? Color.Secondary : Color.Default)" Variant="Variant.Outlined">@context.Role</MudChip></MudTd>
+                    <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.Status == MemberStatus.Active ? Color.Success : Color.Warning)" Variant="Variant.Outlined">@context.Status</MudChip></MudTd>
+                    <MudTd>@context.WeeklyCapacityPoints pts/wk</MudTd>
+                    @if (_actor.IsOwner)
+                    {
+                        <MudTd>
+                            @if (context.Role != GroupRole.Owner)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => ToggleAdminAsync(context))">
+                                    @(context.Role == GroupRole.Admin ? "Demote to Member" : "Make Admin")
+                                </MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => RemoveMemberAsync(context.UserId))">Remove</MudButton>
+                            }
+                        </MudTd>
+                    }
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    }
+    else
+    {
+        <MudGrid Spacing="4">
+            <MudItem xs="12" md="6">
+                <MudPaper Class="dp-card pa-5" Elevation="0">
+                    <div class="dp-eyebrow mb-3">TRACKS / SUB-TEAMS</div>
+                    @foreach (var t in _tracks)
+                    {
+                        <div class="d-flex justify-space-between align-center py-2" style="border-bottom:1px solid var(--dp-border);">
+                            <div class="d-flex align-center gap-2">
+                                <span style="@($"width:10px;height:10px;border-radius:50%;background:{t.ColorHex};")"></span>
+                                <strong>@t.Name</strong>
+                            </div>
+                            <span class="dp-eyebrow">@t.OpenTaskCount open</span>
+                        </div>
+                    }
+                    @if (_actor.IsAdminOrOwner)
+                    {
+                        <div class="d-flex gap-2 mt-4">
+                            <MudTextField @bind-Value="_newTrackName" Placeholder="New track (e.g. Design, Backend)" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
+                            <MudButton Class="dp-btn-primary" OnClick="AddTrackAsync">Add</MudButton>
+                        </div>
+                    }
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudPaper Class="dp-card pa-5" Elevation="0">
+                    <div class="dp-eyebrow mb-3">CYCLES / SPRINTS</div>
+                    @foreach (var cy in _cycles)
+                    {
+                        <div class="py-2" style="border-bottom:1px solid var(--dp-border);">
+                            <strong>@cy.Name</strong> <span class="dp-eyebrow">(@cy.TaskCount tasks)</span>
+                            <div class="dp-subtext" style="font-size:12px;">@cy.StartDate.ToString("dd MMM yyyy") — @cy.EndDate.ToString("dd MMM yyyy")</div>
+                        </div>
+                    }
+                    @if (_actor.IsAdminOrOwner)
+                    {
+                        <div class="d-flex gap-2 mt-4">
+                            <MudTextField @bind-Value="_newCycleName" Placeholder="New 30-day cycle name" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
+                            <MudButton Class="dp-btn-primary" OnClick="AddCycleAsync">Add</MudButton>
+                        </div>
+                    }
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    }
+}
+
+@code {
+    private int _tab;
+    private GroupActorContext? _actor;
+    private UserGroupSummaryDto? _activeGroup;
+    private IReadOnlyList<MemberWorkloadDto> _workload = [];
+    private IReadOnlyList<GroupMemberDto> _members = [];
+    private IReadOnlyList<TrackDto> _tracks = [];
+    private IReadOnlyList<CycleDto> _cycles = [];
+    private string _newTrackName = string.Empty, _newCycleName = string.Empty;
+
+    protected override async Task OnInitializedAsync() => await LoadAllAsync();
+
+    private async Task LoadAllAsync()
+    {
+        var acc = await Session.GetAccountAsync(forceRefresh: true);
+        _actor = await Session.GetActiveGroupActorAsync(forceRefresh: true);
+        _activeGroup = acc?.Groups.FirstOrDefault(g => g.GroupId == acc.ActiveGroupId) ?? acc?.Groups.FirstOrDefault();
+        if (_actor is null || _activeGroup is null) { Nav.NavigateTo("/groups"); return; }
+
+        _workload = await WorkloadService.GetGroupWorkloadAsync(_actor);
+        _members = await GroupService.GetMembersAsync(_actor);
+        _tracks = await GroupService.GetTracksAsync(_actor);
+        _cycles = await GroupService.GetCyclesAsync(_actor);
+    }
+
+    private async Task CopyCodeAsync()
+    {
+        if (_activeGroup is null) return;
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", _activeGroup.JoinCode);
+        Snackbar.Add($"Copied {_activeGroup.JoinCode}!", Severity.Success);
+    }
+
+    private async Task CopyInviteLinkAsync()
+    {
+        if (_activeGroup is null) return;
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", $"{Nav.BaseUri.TrimEnd('/')}/join/{_activeGroup.JoinCode}");
+        Snackbar.Add("Copied shareable invite link!", Severity.Success);
+    }
+
+    private async Task RotateCodeAsync()
+    {
+        if (_actor is null) return;
+        var res = await GroupService.RegenerateJoinCodeAsync(_actor);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        Session.NotifyGroupUpdated();
+        await LoadAllAsync();
+        Snackbar.Add($"New join code: {res.Data}", Severity.Success);
+    }
+
+    private async Task ToggleLockAsync()
+    {
+        if (_actor is null) return;
+        var res = await GroupService.ToggleJoinCodeLockAsync(_actor);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        Session.NotifyGroupUpdated();
+        await LoadAllAsync();
+        Snackbar.Add(res.Data ? "Join code locked." : "Join code unlocked.", Severity.Info);
+    }
+
+    private async Task ToggleAdminAsync(GroupMemberDto m)
+    {
+        if (_actor is null) return;
+        var next = m.Role == GroupRole.Admin ? GroupRole.Member : GroupRole.Admin;
+        var res = await GroupService.UpdateMemberRoleAsync(_actor, m.UserId, next);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        await LoadAllAsync();
+        Snackbar.Add($"@{m.Username} is now {next}.", Severity.Success);
+    }
+
+    private async Task RemoveMemberAsync(Guid userId)
+    {
+        if (_actor is null) return;
+        var res = await GroupService.RemoveMemberAsync(_actor, userId);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        await LoadAllAsync();
+        Snackbar.Add("Member removed.", Severity.Info);
+    }
+
+    private async Task AddTrackAsync()
+    {
+        if (_actor is null || string.IsNullOrWhiteSpace(_newTrackName)) return;
+        var res = await GroupService.CreateTrackAsync(_actor, _newTrackName, "#14B8A6");
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        _newTrackName = string.Empty;
+        await LoadAllAsync();
+    }
+
+    private async Task AddCycleAsync()
+    {
+        if (_actor is null || string.IsNullOrWhiteSpace(_newCycleName)) return;
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var res = await GroupService.CreateCycleAsync(_actor, _newCycleName, today, today.AddDays(30));
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        _newCycleName = string.Empty;
+        await LoadAllAsync();
+    }
+
+    private static Color BandColor(string band) => band switch
+    {
+        "Overallocated" => Color.Error,
+        "Near Limit" => Color.Warning,
+        "Optimal" => Color.Success,
+        "Paused" => Color.Default,
+        _ => Color.Primary
+    };
+}

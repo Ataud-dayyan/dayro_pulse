@@ -1,0 +1,88 @@
+@page "/analytics"
+@attribute [Authorize]
+@inject CurrentSessionService Session
+@inject IAnalyticsService AnalyticsService
+@inject NavigationManager Nav
+
+<PageTitle>Reports — Dayro Pulse</PageTitle>
+
+@if (_actor is not null && _overview is not null)
+{
+    <div class="d-flex flex-wrap justify-space-between align-end mb-6 gap-3">
+        <div>
+            <div class="dp-eyebrow mb-1">@_actor.TaskGroupName · INSIGHTS</div>
+            <h1 class="dp-page-title">Analytics &amp; Reports</h1>
+        </div>
+        <MudButton Class="dp-btn-primary" StartIcon="@Icons.Material.Outlined.Download" Href="/api/export/tasks.csv" Target="_blank">
+            Export CSV
+        </MudButton>
+    </div>
+
+    <MudGrid Spacing="4">
+        <MudItem xs="12" md="6">
+            <MudPaper Class="dp-card pa-6" Elevation="0">
+                <div class="dp-eyebrow mb-3">TRACK PERFORMANCE</div>
+                <MudTable Items="_overview.TrackPerformance" Dense="true" Elevation="0" HorizontalScrollbar="true">
+                    <HeaderContent><MudTh>Track</MudTh><MudTh>Total</MudTh><MudTh>Done</MudTh><MudTh>Overdue</MudTh><MudTh>Rate</MudTh></HeaderContent>
+                    <RowTemplate>
+                        <MudTd><strong>@context.TrackName</strong></MudTd>
+                        <MudTd>@context.TotalTasks</MudTd>
+                        <MudTd>@context.CompletedTasks</MudTd>
+                        <MudTd><MudText Color="@(context.OverdueTasks > 0 ? Color.Error : Color.Inherit)">@context.OverdueTasks</MudText></MudTd>
+                        <MudTd>@context.CompletionRatePercent%</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="dp-card pa-6" Elevation="0">
+                <div class="dp-eyebrow mb-3">STATUS BREAKDOWN</div>
+                @foreach (var s in _overview.TasksByStatus)
+                {
+                    var pct = _overview.TotalTasks == 0 ? 0 : (s.Count / (double)_overview.TotalTasks) * 100;
+                    <div class="mb-3">
+                        <div class="d-flex justify-space-between mb-1">
+                            <span>@s.Status</span><strong>@s.Count</strong>
+                        </div>
+                        <MudProgressLinear Value="pct" Color="Color.Primary" Rounded="true" />
+                    </div>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="dp-card pa-6" Elevation="0">
+                <div class="dp-eyebrow mb-3">OVERDUE TASKS (@_overview.OverdueTaskList.Count)</div>
+                @if (_overview.OverdueTaskList.Count == 0)
+                {
+                    <p class="dp-subtext">Zero overdue tasks in @_actor.TaskGroupName.</p>
+                }
+                else
+                {
+                    <MudTable Items="_overview.OverdueTaskList" Dense="true" Elevation="0" HorizontalScrollbar="true">
+                        <HeaderContent><MudTh>Task</MudTh><MudTh>Track</MudTh><MudTh>Assignees</MudTh><MudTh>Due</MudTh></HeaderContent>
+                        <RowTemplate>
+                            <MudTd><a href="@($"/tasks/{context.Id}")" style="color:inherit;font-weight:600;text-decoration:none;">@context.Title</a></MudTd>
+                            <MudTd>@context.TrackName</MudTd>
+                            <MudTd>@(context.Assignees.Count > 0 ? string.Join(", ", context.Assignees.Select(a => "@" + a.Username)) : "Unassigned")</MudTd>
+                            <MudTd><MudText Color="Color.Error">@context.DueDateUtc?.ToString("dd MMM yyyy")</MudText></MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private GroupActorContext? _actor;
+    private AnalyticsOverviewDto? _overview;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = await Session.GetActiveGroupActorAsync();
+        if (_actor is null) { Nav.NavigateTo("/groups"); return; }
+        _overview = await AnalyticsService.GetOverviewAsync(_actor);
+    }
+}

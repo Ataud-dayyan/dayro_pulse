@@ -1,0 +1,378 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@using System.Security.Claims
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IServiceScopeFactory ScopeFactory
+@inject CurrentSessionService Session
+@inject InProcessNotificationBus NotificationBus
+@inject NavigationManager Nav
+
+<MudThemeProvider IsDarkMode="@(_themeMode != "daylight")" Theme="@ActiveMudTheme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout Class="@($"dp-shell {ThemeCssClass}")">
+    @* Clean Top Navigation Bar with 1-Click Task Group Switcher *@
+    <header class="dp-topnav">
+        <div class="dp-topnav-inner">
+            <div class="d-flex align-center gap-2">
+                @if (_account is not null)
+                {
+                    <button type="button" class="dp-icon-btn dp-mobile-menu-btn" title="Open Menu" aria-label="Open menu"
+                            @onclick="ToggleMobileMenu">
+                        <MudIcon Icon="@Icons.Material.Filled.Menu" Size="Size.Small" />
+                    </button>
+                }
+
+                <a href="/" class="dp-brand">
+                    <img src="/images/dayro-pulse-icon.jpg" alt="Dayro Pulse" style="height:32px;width:32px;border-radius:8px;object-fit:cover;" />
+                    <span class="dp-brand-wordmark">
+                        <span class="dp-brand-bold">DAYRO</span>
+                        <span class="dp-brand-light">PULSE</span>
+                    </span>
+                </a>
+
+                @if (_account is not null)
+                {
+                    <div class="dp-switcher-wrap ml-2">
+                        <button type="button" class="dp-switcher-btn" @onclick="@(() => _switcherOpen = !_switcherOpen)">
+                            <span style="@($"width:8px;height:8px;border-radius:50%;background:{ActiveGroup?.AccentColor ?? "#14B8A6"};flex-shrink:0;")"></span>
+                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">@(ActiveGroup?.Name ?? "No Group Yet")</span>
+                            <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" />
+                        </button>
+
+                        @if (_switcherOpen)
+                        {
+                            <div class="dp-switcher-menu">
+                                <div class="dp-eyebrow px-3 py-1">YOUR TASK GROUPS (@_account.Groups.Count / 2)</div>
+                                @foreach (var g in _account.Groups)
+                                {
+                                    <button type="button" class="dp-switcher-item @(g.GroupId == _account.ActiveGroupId ? "active" : "")"
+                                            @onclick="@(() => SwitchGroupAsync(g.GroupId))">
+                                        <span class="d-flex align-center gap-2">
+                                            <span style="@($"width:8px;height:8px;border-radius:50%;background:{g.AccentColor};")"></span>
+                                            <span>@g.Name</span>
+                                        </span>
+                                        <span class="dp-eyebrow" style="font-size:10px;">@g.Role</span>
+                                    </button>
+                                }
+                                <div style="border-top:1px solid var(--dp-border);margin:6px 0;"></div>
+                                <a href="/groups" class="dp-switcher-item" @onclick="@(() => _switcherOpen = false)">
+                                    <span>+ Manage / Join Groups</span>
+                                    <span>&rarr;</span>
+                                </a>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (_account is not null && ActiveGroup is not null)
+            {
+                <nav class="dp-nav-links">
+                    <NavLink href="/" Match="NavLinkMatch.All" class="dp-nav-link">
+                        <MudIcon Icon="@Icons.Material.Outlined.Home" Size="Size.Small" /> Home
+                    </NavLink>
+                    <NavLink href="/tasks" class="dp-nav-link">
+                        <MudIcon Icon="@Icons.Material.Outlined.ViewKanban" Size="Size.Small" /> Tasks
+                    </NavLink>
+                    <NavLink href="/team" class="dp-nav-link">
+                        <MudIcon Icon="@Icons.Material.Outlined.Groups" Size="Size.Small" /> Group
+                    </NavLink>
+                    <NavLink href="/copilot" class="dp-nav-link">
+                        <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" /> AI Copilot
+                    </NavLink>
+                    <NavLink href="/analytics" class="dp-nav-link">
+                        <MudIcon Icon="@Icons.Material.Outlined.Insights" Size="Size.Small" /> Reports
+                    </NavLink>
+                </nav>
+            }
+
+            @if (_account is not null)
+            {
+                <div class="d-flex align-center gap-2">
+                    <button type="button" class="dp-icon-btn" title="Notifications" aria-label="Notifications"
+                            @onclick="ToggleNotifDrawerAsync" style="position:relative;">
+                        <MudIcon Icon="@Icons.Material.Outlined.Notifications" Size="Size.Small" />
+                        @if (_unreadCount > 0)
+                        {
+                            <span class="dp-notif-dot">@(_unreadCount > 9 ? "9+" : _unreadCount.ToString())</span>
+                        }
+                    </button>
+
+                    <a href="/settings" class="dp-icon-btn" title="Settings & Themes" aria-label="Settings">
+                        <MudIcon Icon="@Icons.Material.Outlined.Settings" Size="Size.Small" />
+                    </a>
+
+                    <span class="dp-eyebrow dp-hide-sm px-2">@@@_account.Username</span>
+
+                    <a href="/auth/logout" class="dp-icon-btn" title="Sign Out" aria-label="Sign Out">
+                        <MudIcon Icon="@Icons.Material.Outlined.Logout" Size="Size.Small" />
+                    </a>
+                </div>
+            }
+            else
+            {
+                <div class="d-flex align-center gap-2">
+                    <a href="/login" class="dp-nav-link">Sign In</a>
+                    <MudButton Class="dp-btn-primary" Size="Size.Small" Href="/signup">Create Account</MudButton>
+                </div>
+            }
+        </div>
+    </header>
+
+    @* Mobile Slide-Over Menu *@
+    @if (_account is not null && _mobileMenuOpen)
+    {
+        <div class="dp-slide-backdrop" @onclick="CloseDrawers"></div>
+        <aside class="dp-slide-drawer dp-slide-left" role="dialog" aria-label="Navigation Menu">
+            <div class="d-flex align-center justify-space-between mb-4">
+                <div class="d-flex align-center gap-2">
+                    <img src="/images/dayro-pulse-icon.jpg" alt="Dayro Pulse" style="height:28px;width:28px;border-radius:7px;" />
+                    <span class="dp-brand-wordmark"><span class="dp-brand-bold">DAYRO</span><span class="dp-brand-light">PULSE</span></span>
+                </div>
+                <button type="button" class="dp-icon-btn" @onclick="CloseDrawers" aria-label="Close menu">
+                    <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+                </button>
+            </div>
+
+            <div class="dp-eyebrow mb-3">@@@_account.Username · @(ActiveGroup?.Name ?? "No Active Group")</div>
+
+            <NavLink href="/groups" class="dp-mobile-nav-link" @onclick="CloseDrawers">
+                <MudIcon Icon="@Icons.Material.Outlined.Hub" Size="Size.Small" /> Task Groups (@_account.Groups.Count/2)
+            </NavLink>
+            @if (ActiveGroup is not null)
+            {
+                <NavLink href="/" Match="NavLinkMatch.All" class="dp-mobile-nav-link" @onclick="CloseDrawers">
+                    <MudIcon Icon="@Icons.Material.Outlined.Home" Size="Size.Small" /> Home
+                </NavLink>
+                <NavLink href="/tasks" class="dp-mobile-nav-link" @onclick="CloseDrawers">
+                    <MudIcon Icon="@Icons.Material.Outlined.ViewKanban" Size="Size.Small" /> Task Board
+                </NavLink>
+                <NavLink href="/team" class="dp-mobile-nav-link" @onclick="CloseDrawers">
+                    <MudIcon Icon="@Icons.Material.Outlined.Groups" Size="Size.Small" /> Group &amp; Workload
+                </NavLink>
+                <NavLink href="/copilot" class="dp-mobile-nav-link" @onclick="CloseDrawers">
+                    <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" /> AI Copilot &amp; Memory
+                </NavLink>
+                <NavLink href="/analytics" class="dp-mobile-nav-link" @onclick="CloseDrawers">
+                    <MudIcon Icon="@Icons.Material.Outlined.Insights" Size="Size.Small" /> Reports
+                </NavLink>
+            }
+            <NavLink href="/settings" class="dp-mobile-nav-link" @onclick="CloseDrawers">
+                <MudIcon Icon="@Icons.Material.Outlined.Settings" Size="Size.Small" /> Settings &amp; Themes
+            </NavLink>
+        </aside>
+    }
+
+    @* Notification Slide-Over Panel *@
+    @if (_account is not null && _notifOpen)
+    {
+        <div class="dp-slide-backdrop" @onclick="CloseDrawers"></div>
+        <aside class="dp-slide-drawer dp-slide-right" role="dialog" aria-label="Notifications">
+            <div class="d-flex align-center justify-space-between mb-4 pb-3" style="border-bottom:1px solid var(--dp-border);">
+                <div>
+                    <div class="dp-eyebrow">INBOX</div>
+                    <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';font-weight:700;">Notifications</MudText>
+                </div>
+                <div class="d-flex align-center gap-1">
+                    @if (_notifications.Any(n => !n.IsRead))
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="MarkAllReadAsync">Mark all read</MudButton>
+                    }
+                    <button type="button" class="dp-icon-btn" @onclick="CloseDrawers" aria-label="Close notifications">
+                        <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+                    </button>
+                </div>
+            </div>
+
+            <div style="overflow-y:auto;flex:1;">
+                @if (_notifications.Count == 0)
+                {
+                    <p class="dp-subtext pa-4 text-center">All caught up. No notifications yet.</p>
+                }
+                else
+                {
+                    @foreach (var n in _notifications)
+                    {
+                        <div class="dp-task-card" style="@(n.IsRead ? "opacity:0.65;" : "border-left:3px solid var(--dp-primary);")">
+                            <div class="d-flex justify-space-between align-center">
+                                <MudText Typo="Typo.subtitle2">@n.Title</MudText>
+                                <MudText Typo="Typo.caption" Style="opacity:0.65;">@n.CreatedAtUtc.ToString("dd MMM")</MudText>
+                            </div>
+                            <MudText Typo="Typo.body2" Class="mt-1">@n.Message</MudText>
+                            <div class="d-flex gap-2 mt-2">
+                                @if (!string.IsNullOrWhiteSpace(n.ActionUrl))
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => OpenNotifAsync(n))">Open</MudButton>
+                                }
+                                @if (!n.IsRead)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Secondary" OnClick="@(() => MarkReadAsync(n.Id))">Mark read</MudButton>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </aside>
+    }
+
+    <main class="dp-main" @onclick="@(() => _switcherOpen = false)">
+        @Body
+    </main>
+
+    <footer style="border-top:1px solid var(--dp-border);padding:20px 16px;text-align:center;">
+        <div class="dp-eyebrow">DAYRO PULSE · PART OF THE DAYRO ECOSYSTEM</div>
+    </footer>
+</MudLayout>
+
+@code {
+    private AccountContext? _account;
+    private string _themeMode = "obsidian";
+    private bool _mobileMenuOpen;
+    private bool _notifOpen;
+    private bool _switcherOpen;
+    private int _unreadCount;
+    private IReadOnlyList<Notification> _notifications = [];
+
+    private UserGroupSummaryDto? ActiveGroup =>
+        _account?.Groups.FirstOrDefault(g => g.GroupId == _account.ActiveGroupId) ?? _account?.Groups.FirstOrDefault();
+
+    private string ThemeCssClass => _themeMode switch
+    {
+        "daylight" => "dp-theme-daylight",
+        "teal" => "dp-theme-teal",
+        _ => "dp-theme-obsidian"
+    };
+
+    private MudTheme ActiveMudTheme => _themeMode == "daylight" ? _daylightTheme : _darkTheme;
+
+    private readonly MudTheme _darkTheme = new()
+    {
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#14B8A6",
+            Secondary = "#EEA33B",
+            Background = "#0B0E11",
+            Surface = "#12171D",
+            DrawerBackground = "#12171D"
+        }
+    };
+
+    private readonly MudTheme _daylightTheme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#123929",
+            Secondary = "#14B8A6",
+            Background = "#F7F8F5",
+            Surface = "#FFFFFF",
+            DrawerBackground = "#FFFFFF"
+        }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.OnThemeChanged += HandleThemeChanged;
+        Session.OnSessionChanged += HandleSessionChanged;
+        NotificationBus.OnNotification += HandleIncomingNotification;
+        await LoadLayoutStateAsync();
+    }
+
+    private async Task LoadLayoutStateAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        var idClaim = state.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (state.User.Identity?.IsAuthenticated == true && Guid.TryParse(idClaim, out var userId))
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var accService = scope.ServiceProvider.GetRequiredService<IAccountService>();
+            _account = await accService.BuildAccountContextAsync(userId);
+            if (_account is not null)
+            {
+                _themeMode = _account.PreferredTheme;
+                await RefreshNotificationsAsync();
+            }
+        }
+    }
+
+    private void HandleThemeChanged(string theme)
+    {
+        _themeMode = theme;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleSessionChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await LoadLayoutStateAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task SwitchGroupAsync(Guid groupId)
+    {
+        _switcherOpen = false;
+        await Session.SwitchGroupAsync(groupId);
+        await LoadLayoutStateAsync();
+        Nav.NavigateTo("/", forceLoad: true);
+    }
+
+    private void ToggleMobileMenu() { _notifOpen = false; _mobileMenuOpen = !_mobileMenuOpen; }
+    private void CloseDrawers() { _mobileMenuOpen = false; _notifOpen = false; }
+
+    private async Task ToggleNotifDrawerAsync()
+    {
+        _mobileMenuOpen = false;
+        _notifOpen = !_notifOpen;
+        if (_notifOpen && _account is not null) await RefreshNotificationsAsync();
+    }
+
+    private async Task RefreshNotificationsAsync()
+    {
+        if (_account is null) return;
+        using var scope = ScopeFactory.CreateScope();
+        var notif = scope.ServiceProvider.GetRequiredService<INotificationService>();
+        _unreadCount = await notif.GetUnreadCountAsync(_account.UserId);
+        _notifications = await notif.GetUserNotificationsAsync(_account.UserId, 25);
+    }
+
+    private void HandleIncomingNotification(Guid userId, Notification n)
+    {
+        if (_account is null || _account.UserId != userId) return;
+        _ = InvokeAsync(async () => { await RefreshNotificationsAsync(); StateHasChanged(); });
+    }
+
+    private async Task MarkReadAsync(Guid id)
+    {
+        if (_account is null) return;
+        using var scope = ScopeFactory.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<INotificationService>().MarkAsReadAsync(_account.UserId, id);
+        await RefreshNotificationsAsync();
+    }
+
+    private async Task MarkAllReadAsync()
+    {
+        if (_account is null) return;
+        using var scope = ScopeFactory.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<INotificationService>().MarkAllAsReadAsync(_account.UserId);
+        await RefreshNotificationsAsync();
+    }
+
+    private async Task OpenNotifAsync(Notification n)
+    {
+        await MarkReadAsync(n.Id);
+        _notifOpen = false;
+        if (!string.IsNullOrWhiteSpace(n.ActionUrl)) Nav.NavigateTo(n.ActionUrl);
+    }
+
+    public void Dispose()
+    {
+        Session.OnThemeChanged -= HandleThemeChanged;
+        Session.OnSessionChanged -= HandleSessionChanged;
+        NotificationBus.OnNotification -= HandleIncomingNotification;
+    }
+}

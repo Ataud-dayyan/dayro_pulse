@@ -1,0 +1,463 @@
+/* ==========================================================================
+   Dayro Pulse Design System — 3 Persisted Themes (Settings-controlled)
+   1. Warm Obsidian (Default)  2. Daylight Crisp  3. Neo-Dark Teal
+   Brand Accents: Dayro Teal (#14B8A6) + Dayro Signature Amber (#EEA33B)
+   ========================================================================== */
+
+/* Theme 1: Warm Obsidian (Modern Minimal SaaS) */
+.dp-theme-obsidian {
+    --dp-bg: #0b0e11;
+    --dp-bg-accent: radial-gradient(circle at 85% 8%, rgba(20, 184, 166, 0.10), transparent 42%),
+                    radial-gradient(circle at 12% 90%, rgba(238, 163, 59, 0.06), transparent 40%),
+                    #0b0e11;
+    --dp-nav-bg: rgba(11, 14, 17, 0.86);
+    --dp-surface: #12171d;
+    --dp-surface-elevated: #181f27;
+    --dp-border: rgba(255, 255, 255, 0.09);
+    --dp-border-strong: rgba(255, 255, 255, 0.18);
+    --dp-text: #f3f5f7;
+    --dp-muted: #94a3b8;
+    --dp-primary: #14b8a6;
+    --dp-primary-text: #041b18;
+    --dp-amber: #eea33b;
+    --dp-col-bg: rgba(18, 23, 29, 0.72);
+    --dp-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+
+/* Theme 2: Daylight Crisp (Matching Dayro / Dayro Pulse Light Brand Sheet) */
+.dp-theme-daylight {
+    --dp-bg: #f7f8f5;
+    --dp-bg-accent: radial-gradient(circle at 88% 6%, rgba(20, 184, 166, 0.09), transparent 40%),
+                    radial-gradient(circle at 8% 92%, rgba(238, 163, 59, 0.08), transparent 42%),
+                    #f7f8f5;
+    --dp-nav-bg: rgba(247, 248, 245, 0.88);
+    --dp-surface: #ffffff;
+    --dp-surface-elevated: #f1f5f3;
+    --dp-border: rgba(18, 57, 41, 0.11);
+    --dp-border-strong: rgba(18, 57, 41, 0.24);
+    --dp-text: #102a20;
+    --dp-muted: #52655d;
+    --dp-primary: #123929;
+    --dp-primary-text: #ffffff;
+    --dp-amber: #d98218;
+    --dp-col-bg: rgba(255, 255, 255, 0.78);
+    --dp-shadow: 0 8px 24px rgba(16, 42, 32, 0.06);
+}
+
+/* Theme 3: Neo-Dark Teal (Deep Midnight Teal + Architectural Dot Grid) */
+.dp-theme-teal {
+    --dp-bg: #061319;
+    --dp-bg-accent: radial-gradient(rgba(45, 212, 191, 0.11) 1px, transparent 1px),
+                    linear-gradient(125deg, #051015 0%, #09212a 55%, #0c2e38 100%);
+    --dp-nav-bg: rgba(6, 19, 25, 0.82);
+    --dp-surface: rgba(11, 31, 40, 0.78);
+    --dp-surface-elevated: rgba(16, 43, 54, 0.88);
+    --dp-border: rgba(45, 212, 191, 0.16);
+    --dp-border-strong: rgba(45, 212, 191, 0.34);
+    --dp-text: #ecfeff;
+    --dp-muted: #8fb4bd;
+    --dp-primary: #2dd4bf;
+    --dp-primary-text: #042024;
+    --dp-amber: #f5aa3c;
+    --dp-col-bg: rgba(8, 24, 31, 0.66);
+    --dp-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+}
+
+.dp-shell {
+    position: relative;
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    color: var(--dp-text);
+    background: var(--dp-bg-accent);
+    transition: background 0.25s ease, color 0.2s ease;
+}
+
+.dp-theme-teal.dp-shell {
+    background-size: 28px 28px, 100% 100%;
+}
+
+/* --- Top Navigation Bar --- */
+
+.dp-topnav {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    background: var(--dp-nav-bg);
+    border-bottom: 1px solid var(--dp-border);
+}
+
+.dp-topnav-inner {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.dp-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--dp-text);
+    flex-shrink: 0;
+}
+
+.dp-brand-wordmark {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 16px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    display: inline-flex;
+    gap: 5px;
+}
+
+.dp-brand-bold { font-weight: 700; }
+.dp-brand-light { font-weight: 400; opacity: 0.85; }
+
+.dp-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.dp-nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--dp-muted);
+    text-decoration: none;
+    transition: all 0.16s ease;
+}
+
+.dp-nav-link:hover {
+    color: var(--dp-text);
+    background: var(--dp-surface-elevated);
+}
+
+.dp-nav-link.active {
+    color: var(--dp-text);
+    background: var(--dp-surface-elevated);
+    border: 1px solid var(--dp-border-strong);
+    font-weight: 600;
+}
+
+/* Group Switcher Pill */
+.dp-switcher-wrap { position: relative; }
+
+.dp-switcher-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--dp-border-strong);
+    background: var(--dp-surface);
+    color: var(--dp-text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    max-width: 210px;
+    transition: border-color 0.16s ease;
+}
+
+.dp-switcher-btn:hover { border-color: var(--dp-primary); }
+
+.dp-switcher-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 260px;
+    padding: 8px;
+    border-radius: 14px;
+    background: var(--dp-surface);
+    border: 1px solid var(--dp-border-strong);
+    box-shadow: var(--dp-shadow);
+    z-index: 200;
+}
+
+.dp-switcher-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: var(--dp-text);
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.dp-switcher-item:hover { background: var(--dp-surface-elevated); }
+.dp-switcher-item.active { background: var(--dp-surface-elevated); font-weight: 600; }
+
+/* Native Header Buttons */
+.dp-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid var(--dp-border);
+    background: var(--dp-surface);
+    color: var(--dp-text);
+    cursor: pointer;
+    text-decoration: none;
+    transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.dp-icon-btn:hover {
+    border-color: var(--dp-border-strong);
+    background: var(--dp-surface-elevated);
+}
+
+.dp-mobile-menu-btn { display: none !important; }
+
+.dp-notif-dot {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--dp-amber);
+    color: #111;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* --- Main Content & Typography --- */
+
+.dp-main {
+    position: relative;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 28px 24px 72px 24px;
+}
+
+.dp-eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--dp-muted);
+}
+
+.dp-hero-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: clamp(1.85rem, 3.8vw, 2.85rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+    color: var(--dp-text);
+    margin: 0;
+}
+
+.dp-page-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: clamp(1.45rem, 2.4vw, 2rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--dp-text);
+    margin: 0;
+}
+
+.dp-subtext {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--dp-muted);
+}
+
+/* --- Cards, Kanban & Buttons --- */
+
+.dp-card {
+    background: var(--dp-surface) !important;
+    border: 1px solid var(--dp-border) !important;
+    border-radius: 16px !important;
+    color: var(--dp-text) !important;
+    box-shadow: var(--dp-shadow) !important;
+}
+
+.dp-kanban-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+    align-items: start;
+}
+
+.dp-kanban-col {
+    background: var(--dp-col-bg);
+    border: 1px solid var(--dp-border);
+    border-radius: 16px;
+    padding: 14px;
+    min-height: 400px;
+}
+
+.dp-task-card {
+    background: var(--dp-surface-elevated);
+    border: 1px solid var(--dp-border);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 10px;
+    transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.dp-task-card:hover {
+    border-color: var(--dp-border-strong);
+    transform: translateY(-1px);
+}
+
+.dp-btn-primary,
+.dp-btn-primary .mud-button-label {
+    background-color: var(--dp-primary) !important;
+    color: var(--dp-primary-text) !important;
+    border-radius: 10px !important;
+    font-weight: 600 !important;
+    text-transform: none !important;
+}
+
+.dp-btn-primary { padding: 9px 20px !important; }
+
+.dp-btn-ghost {
+    background: var(--dp-surface-elevated) !important;
+    border: 1px solid var(--dp-border-strong) !important;
+    color: var(--dp-text) !important;
+    border-radius: 10px !important;
+    font-weight: 500 !important;
+    text-transform: none !important;
+    padding: 9px 18px !important;
+}
+
+.dp-code-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--dp-surface-elevated);
+    border: 1px dashed var(--dp-amber);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--dp-text);
+}
+
+/* Native Inputs on Auth Forms */
+.dp-input {
+    width: 100%;
+    padding: 11px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--dp-border-strong);
+    background: var(--dp-surface-elevated);
+    color: var(--dp-text);
+    font-size: 14.5px;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.dp-input:focus { border-color: var(--dp-primary); }
+
+/* Slide-Over Drawers */
+.dp-slide-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 12, 0.56);
+    z-index: 1290;
+}
+
+.dp-slide-drawer {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    z-index: 1300;
+    display: flex;
+    flex-direction: column;
+    padding: 20px;
+    background: var(--dp-surface);
+    color: var(--dp-text);
+    border: 1px solid var(--dp-border-strong);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+}
+
+.dp-slide-left { left: 0; width: min(290px, 86vw); border-left: none; }
+.dp-slide-right { right: 0; width: min(440px, 100vw); border-right: none; }
+
+.dp-mobile-nav-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 10px;
+    color: var(--dp-text);
+    text-decoration: none;
+    font-weight: 500;
+    margin-bottom: 4px;
+}
+
+.dp-mobile-nav-link.active {
+    background: var(--dp-surface-elevated);
+    border: 1px solid var(--dp-border-strong);
+    font-weight: 600;
+}
+
+/* Theme Preview Swatch Cards in Settings */
+.dp-theme-option {
+    cursor: pointer;
+    border-radius: 14px;
+    padding: 16px;
+    border: 2px solid var(--dp-border);
+    transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.dp-theme-option:hover { transform: translateY(-2px); }
+.dp-theme-option.selected { border-color: var(--dp-primary); }
+
+.dp-card .mud-table { background: transparent !important; }
+.dp-card .mud-table-cell, .dp-card .mud-table-head .mud-table-cell {
+    color: var(--dp-text) !important;
+    border-bottom-color: var(--dp-border) !important;
+}
+
+/* --- Responsive Breakpoints --- */
+
+@media (max-width: 960px) {
+    .dp-nav-links { display: none; }
+    .dp-mobile-menu-btn { display: inline-flex !important; }
+    .dp-topnav-inner { padding: 10px 14px; }
+    .dp-main { padding: 18px 14px 56px 14px; }
+    .dp-hide-sm { display: none !important; }
+}
+
+@media (max-width: 600px) {
+    .dp-kanban-grid { grid-template-columns: 1fr; }
+    .dp-kanban-col { min-height: auto; }
+    .dp-switcher-btn { max-width: 145px; font-size: 12px; padding: 0 9px; }
+}

@@ -1,0 +1,164 @@
+@page "/tasks/{TaskId:guid}"
+@attribute [Authorize]
+@inject CurrentSessionService Session
+@inject ITaskService TaskService
+@inject IGroupService GroupService
+@inject IWorkloadService WorkloadService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>Task Details — Dayro Pulse</PageTitle>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+    <MudButton Class="dp-btn-ghost" Href="/tasks">&larr; Back to Board</MudButton>
+}
+else if (_task is not null && _actor is not null)
+{
+    <div class="d-flex flex-wrap justify-space-between align-end mb-5 gap-3">
+        <div>
+            <a href="/tasks" style="color:var(--dp-muted);font-size:13px;text-decoration:none;">&larr; Back to Task Board</a>
+            <div class="dp-eyebrow mt-1">@_task.TrackName · @_task.Priority · @_task.EffortPoints PTS @(_task.IsPrivate ? "· PRIVATE" : "")</div>
+            <h1 class="dp-page-title mt-1">@_task.Title</h1>
+        </div>
+        <MudButton Class="dp-btn-ghost" StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyWhatsAppAsync">Copy for WhatsApp</MudButton>
+    </div>
+
+    <MudGrid Spacing="4">
+        <MudItem xs="12" md="8">
+            <MudPaper Class="dp-card pa-6 mb-4" Elevation="0">
+                <div class="dp-eyebrow mb-2">DESCRIPTION</div>
+                <MudText Typo="Typo.body1" Style="white-space:pre-wrap;">@(string.IsNullOrWhiteSpace(_task.Description) ? "No description provided." : _task.Description)</MudText>
+            </MudPaper>
+
+            <MudPaper Class="dp-card pa-6" Elevation="0">
+                <div class="dp-eyebrow mb-1">DISCUSSION</div>
+                <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';" Class="mb-4">Comments (@_task.Comments.Count)</MudText>
+                @foreach (var c in _task.Comments)
+                {
+                    <div class="dp-task-card">
+                        <div class="d-flex justify-space-between align-center mb-1">
+                            <MudText Typo="Typo.subtitle2">@c.AuthorDisplayName (@@@c.AuthorUsername)</MudText>
+                            <MudText Typo="Typo.caption" Style="color:var(--dp-muted);">@c.CreatedAtUtc.ToString("dd MMM · HH:mm") UTC</MudText>
+                        </div>
+                        <MudText Typo="Typo.body2">@c.Body</MudText>
+                    </div>
+                }
+
+                <div class="d-flex gap-2 mt-4">
+                    <MudTextField @bind-Value="_newComment" Placeholder="Add a progress note..." Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
+                    <MudButton Class="dp-btn-primary" OnClick="PostCommentAsync">Post</MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="4">
+            <MudPaper Class="dp-card pa-6" Elevation="0">
+                <div class="dp-eyebrow mb-2">STATUS</div>
+                <MudSelect T="WorkTaskStatus" Value="_task.Status" ValueChanged="ChangeStatusAsync"
+                           Disabled="@(!_actor.IsAdminOrOwner && !_task.Assignees.Any(a => a.UserId == _actor.UserId))"
+                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var s in Enum.GetValues<WorkTaskStatus>()) { <MudSelectItem Value="@s">@s</MudSelectItem> }
+                </MudSelect>
+
+                <MudDivider Class="my-5" Style="opacity:0.2;" />
+                <div class="dp-eyebrow mb-2">ASSIGNEES (@_task.Assignees.Count)</div>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    @foreach (var a in _task.Assignees)
+                    {
+                        <MudChip T="string" Variant="Variant.Outlined">@@@a.Username (@a.AllocatedEffortPoints pts)</MudChip>
+                    }
+                </div>
+
+                @if (_actor.CanAssignTasks)
+                {
+                    <MudSelect T="Guid" Label="Update Assignees" MultiSelection="true" Class="mt-2"
+                               SelectedValues="_selectedAssignees" SelectedValuesChanged="OnAssigneesChanged"
+                               Variant="Variant.Outlined" Margin="Margin.Dense"
+                               ToStringFunc="@(id => _members.FirstOrDefault(m => m.UserId == id)?.Username ?? id.ToString())">
+                        @foreach (var m in _members) { <MudSelectItem Value="@m.UserId">@@@m.Username — @m.DisplayName [@m.Status]</MudSelectItem> }
+                    </MudSelect>
+                    @foreach (var w in _warnings) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@w.Message</MudAlert> }
+                    <MudButton Class="dp-btn-primary mt-3" FullWidth="true" OnClick="SaveAssigneesAsync">Save Assignees</MudButton>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public Guid TaskId { get; set; }
+    private bool _loading = true;
+    private string? _error;
+    private GroupActorContext? _actor;
+    private TaskDetailDto? _task;
+    private IReadOnlyList<GroupMemberDto> _members = [];
+    private IReadOnlyCollection<Guid> _selectedAssignees = new HashSet<Guid>();
+    private IReadOnlyList<OverallocationWarningDto> _warnings = [];
+    private string _newComment = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = await Session.GetActiveGroupActorAsync();
+        if (_actor is null) { Nav.NavigateTo("/groups"); return; }
+        _members = await GroupService.GetMembersAsync(_actor);
+        await LoadTaskAsync();
+        _loading = false;
+    }
+
+    private async Task LoadTaskAsync()
+    {
+        if (_actor is null) return;
+        var res = await TaskService.GetTaskByIdAsync(_actor, TaskId);
+        if (!res.IsSuccess || res.Data is null) { _error = res.ErrorMessage ?? "Task not found."; return; }
+        _task = res.Data;
+        _selectedAssignees = _task.Assignees.Select(a => a.UserId).ToHashSet();
+    }
+
+    private async Task ChangeStatusAsync(WorkTaskStatus st)
+    {
+        if (_actor is null || _task is null) return;
+        var res = await TaskService.UpdateStatusAsync(_actor, _task.Id, st);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Blocked.", Severity.Error); return; }
+        _task = res.Data;
+        Snackbar.Add($"Moved to {st}.", Severity.Success);
+    }
+
+    private async Task OnAssigneesChanged(IReadOnlyCollection<Guid> ids)
+    {
+        _selectedAssignees = ids.ToHashSet();
+        if (_actor is not null && _task is not null)
+            _warnings = await WorkloadService.EvaluateAssignmentWarningsAsync(_actor, _selectedAssignees.ToList(), _task.EffortPoints, _task.Id);
+    }
+
+    private async Task SaveAssigneesAsync()
+    {
+        if (_actor is null || _task is null) return;
+        var res = await TaskService.AssignMembersAsync(_actor, _task.Id, _selectedAssignees.ToList());
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Failed.", Severity.Error); return; }
+        _task = res.Data;
+        Snackbar.Add("Assignees updated.", Severity.Success);
+    }
+
+    private async Task PostCommentAsync()
+    {
+        if (_actor is null || _task is null || string.IsNullOrWhiteSpace(_newComment)) return;
+        var res = await TaskService.AddCommentAsync(_actor, _task.Id, _newComment);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Failed.", Severity.Error); return; }
+        _newComment = string.Empty;
+        await LoadTaskAsync();
+    }
+
+    private async Task CopyWhatsAppAsync()
+    {
+        if (_task is null || _actor is null) return;
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", TaskService.FormatTaskForWhatsApp(_task, _actor.TaskGroupName, Nav.BaseUri));
+        Snackbar.Add("Copied for WhatsApp!", Severity.Success);
+    }
+}

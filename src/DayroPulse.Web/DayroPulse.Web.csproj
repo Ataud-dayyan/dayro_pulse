@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\DayroPulse.Core\DayroPulse.Core.csproj" />
+    <ProjectReference Include="..\DayroPulse.Application\DayroPulse.Application.csproj" />
+    <ProjectReference Include="..\DayroPulse.Infrastructure\DayroPulse.Infrastructure.csproj" />
+    <ProjectReference Include="..\DayroPulse.AI\DayroPulse.AI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MudBlazor" Version="9.17.0" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
+  </PropertyGroup>
+
+</Project>

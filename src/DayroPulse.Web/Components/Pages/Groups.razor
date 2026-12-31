@@ -1,0 +1,201 @@
+@page "/groups"
+@attribute [Authorize]
+@inject CurrentSessionService Session
+@inject IGroupService GroupService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>Task Groups — Dayro Pulse</PageTitle>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_account is not null && _quota is not null)
+{
+    <div class="d-flex flex-wrap justify-space-between align-end mb-6 gap-3">
+        <div>
+            <div class="dp-eyebrow mb-1">DAYRO PULSE · WORKSPACES</div>
+            <h1 class="dp-page-title">Your Task Groups</h1>
+            <p class="dp-subtext mb-0">
+                Create a group for your team or join an existing group using its Unique Join Code.
+            </p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <span class="dp-code-pill" style="border-style:solid;border-color:var(--dp-border-strong);">
+                Created: @_quota.CreatedCount / @_quota.MaxCreated
+            </span>
+            <span class="dp-code-pill" style="border-style:solid;border-color:var(--dp-border-strong);">
+                Joined: @_quota.JoinedCount / @_quota.MaxJoined
+            </span>
+        </div>
+    </div>
+
+    @* Active Groups List *@
+    @if (_account.Groups.Count > 0)
+    {
+        <MudGrid Spacing="3" Class="mb-6">
+            @foreach (var g in _account.Groups)
+            {
+                var isActive = g.GroupId == _account.ActiveGroupId;
+                <MudItem xs="12" md="6">
+                    <MudPaper Class="dp-card pa-5" Elevation="0" Style="@($"border-left:4px solid {g.AccentColor} !important;")">
+                        <div class="d-flex justify-space-between align-start gap-2 mb-2">
+                            <div>
+                                <div class="dp-eyebrow">@g.Role @(isActive ? "· ACTIVE" : "")</div>
+                                <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';font-weight:700;">@g.Name</MudText>
+                                <p class="dp-subtext mb-0">@(string.IsNullOrWhiteSpace(g.Description) ? "Collaborative Dayro Pulse Task Group." : g.Description)</p>
+                            </div>
+                            <span class="dp-eyebrow">@g.MemberCount members · @g.OpenTaskCount open</span>
+                        </div>
+
+                        <div class="d-flex flex-wrap align-center gap-2 my-4">
+                            <span class="dp-code-pill">CODE: @g.JoinCode @(g.IsJoinCodeLocked ? "(LOCKED)" : "")</span>
+                            <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="@(() => CopyJoinCodeAsync(g.JoinCode))">Copy Code</MudButton>
+                            <MudButton Class="dp-btn-ghost" Size="Size.Small" OnClick="@(() => CopyJoinLinkAsync(g.JoinCode))">Copy Invite Link</MudButton>
+                        </div>
+
+                        <div class="d-flex justify-space-between align-center pt-3" style="border-top:1px solid var(--dp-border);">
+                            <MudButton Class="dp-btn-primary" Size="Size.Small" OnClick="@(() => OpenGroupAsync(g.GroupId))">
+                                @(isActive ? "Open Dashboard →" : "Switch & Open →")
+                            </MudButton>
+                            @if (g.Role != GroupRole.Owner)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => LeaveGroupAsync(g.GroupId))">
+                                    Leave Group
+                                </MudButton>
+                            }
+                        </div>
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+
+    @* Join with Code + Create New Group Cards *@
+    <MudGrid Spacing="4">
+        <MudItem xs="12" md="6">
+            <MudPaper Class="dp-card pa-6" Elevation="0">
+                <div class="dp-eyebrow mb-1" style="color:var(--dp-amber);">JOIN WITH A CODE</div>
+                <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';font-weight:700;" Class="mb-2">Join an Existing Task Group</MudText>
+                <p class="dp-subtext mb-4">
+                    Paste the unique code shared by a group creator (e.g., <code>DP-7K4M9Q</code>). You can join up to @_quota.MaxJoined groups.
+                </p>
+
+                <MudTextField @bind-Value="_joinCode" Label="Group Join Code" Placeholder="DP-XXXXXX"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Class="mb-4"
+                              Disabled="@(!_quota.CanJoinMore)" />
+
+                <MudButton Class="dp-btn-primary" FullWidth="true" Disabled="@(!_quota.CanJoinMore || _busy)" OnClick="JoinGroupAsync">
+                    @(_quota.CanJoinMore ? "Join Task Group →" : $"Group Limit Reached ({_quota.JoinedCount}/{_quota.MaxJoined})")
+                </MudButton>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="dp-card pa-6" Elevation="0">
+                <div class="dp-eyebrow mb-1" style="color:var(--dp-primary);">CREATE YOUR OWN GROUP</div>
+                <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';font-weight:700;" Class="mb-2">Create a New Task Group</MudText>
+                <p class="dp-subtext mb-4">
+                    Each user can create up to @_quota.MaxCreated Task Group and invite teammates via a shareable code &amp; link.
+                </p>
+
+                <MudTextField @bind-Value="_groupName" Label="Group Name" Placeholder="e.g. Product Launch Squad"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Class="mb-3"
+                              Disabled="@(!_quota.CanCreateMore)" />
+                <MudTextField @bind-Value="_groupDesc" Label="Short Description (Optional)"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" Class="mb-4"
+                              Disabled="@(!_quota.CanCreateMore)" />
+
+                <MudButton Class="dp-btn-primary" FullWidth="true" Disabled="@(!_quota.CanCreateMore || _busy)" OnClick="CreateGroupAsync">
+                    @(_quota.CanCreateMore ? "Create Group & Generate Code →" : $"Creation Limit Reached ({_quota.CreatedCount}/{_quota.MaxCreated})")
+                </MudButton>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private AccountContext? _account;
+    private GroupQuotaStatusDto? _quota;
+
+    private string _joinCode = string.Empty;
+    private string _groupName = string.Empty;
+    private string _groupDesc = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ReloadAsync();
+        _loading = false;
+    }
+
+    private async Task ReloadAsync()
+    {
+        _account = await Session.GetAccountAsync(forceRefresh: true);
+        if (_account is not null) _quota = await GroupService.GetQuotaStatusAsync(_account.UserId);
+    }
+
+    private async Task CreateGroupAsync()
+    {
+        if (_account is null) return;
+        _busy = true;
+        try
+        {
+            var res = await GroupService.CreateGroupAsync(_account.UserId, new CreateGroupRequest(_groupName, _groupDesc));
+            if (!res.IsSuccess || res.Data is null) { Snackbar.Add(res.ErrorMessage ?? "Could not create group.", Severity.Error); return; }
+            _groupName = _groupDesc = string.Empty;
+            Session.NotifyGroupUpdated();
+            Snackbar.Add($"Created '{res.Data.Name}'! Share code {res.Data.JoinCode} with your team.", Severity.Success);
+            Nav.NavigateTo("/", forceLoad: true);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task JoinGroupAsync()
+    {
+        if (_account is null) return;
+        _busy = true;
+        try
+        {
+            var res = await GroupService.JoinGroupByCodeAsync(_account.UserId, _joinCode);
+            if (!res.IsSuccess || res.Data is null) { Snackbar.Add(res.ErrorMessage ?? "Could not join group.", Severity.Error); return; }
+            _joinCode = string.Empty;
+            Session.NotifyGroupUpdated();
+            Snackbar.Add($"Joined '{res.Data.Name}'!", Severity.Success);
+            Nav.NavigateTo("/", forceLoad: true);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task OpenGroupAsync(Guid groupId)
+    {
+        await Session.SwitchGroupAsync(groupId);
+        Nav.NavigateTo("/", forceLoad: true);
+    }
+
+    private async Task LeaveGroupAsync(Guid groupId)
+    {
+        if (_account is null) return;
+        var res = await GroupService.LeaveGroupAsync(_account.UserId, groupId);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Cannot leave group.", Severity.Warning); return; }
+        Session.NotifyGroupUpdated();
+        await ReloadAsync();
+        Snackbar.Add("You left the Task Group.", Severity.Info);
+    }
+
+    private async Task CopyJoinCodeAsync(string code)
+    {
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", code);
+        Snackbar.Add($"Copied Join Code {code}!", Severity.Success);
+    }
+
+    private async Task CopyJoinLinkAsync(string code)
+    {
+        var link = $"{Nav.BaseUri.TrimEnd('/')}/join/{code}";
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", link);
+        Snackbar.Add("Copied shareable Sign-Up invite link!", Severity.Success);
+    }
+}

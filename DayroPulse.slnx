@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DayroPulse.AI/DayroPulse.AI.csproj" />
+    <Project Path="src/DayroPulse.Application/DayroPulse.Application.csproj" />
+    <Project Path="src/DayroPulse.Core/DayroPulse.Core.csproj" />
+    <Project Path="src/DayroPulse.Infrastructure/DayroPulse.Infrastructure.csproj" />
+    <Project Path="src/DayroPulse.Web/DayroPulse.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DayroPulse.Tests/DayroPulse.Tests.csproj" />
+  </Folder>
+</Solution>

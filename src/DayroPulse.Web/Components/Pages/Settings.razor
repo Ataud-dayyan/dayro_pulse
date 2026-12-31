@@ -1,0 +1,229 @@
+@page "/settings"
+@attribute [Authorize]
+@inject CurrentSessionService Session
+@inject IAccountService AccountService
+@inject IGroupService GroupService
+@inject INotificationService NotificationService
+@inject IPersonalAccessTokenService PatService
+@inject ISnackbar Snackbar
+
+<PageTitle>Settings &amp; Themes — Dayro Pulse</PageTitle>
+
+@if (_account is not null)
+{
+    <div class="mb-6">
+        <div class="dp-eyebrow mb-1">DAYRO PULSE · PREFERENCES &amp; APPEARANCE</div>
+        <h1 class="dp-page-title">Settings</h1>
+    </div>
+
+    @* 3 Persisted Visual Themes in Settings *@
+    <MudPaper Class="dp-card pa-6 mb-5" Elevation="0">
+        <div class="dp-eyebrow mb-1">APPEARANCE</div>
+        <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';font-weight:700;" Class="mb-1">Choose Your Dayro Pulse Theme</MudText>
+        <p class="dp-subtext mb-4">Your theme is saved to your account and applies everywhere immediately.</p>
+
+        <MudGrid Spacing="3">
+            <MudItem xs="12" sm="4">
+                <div class="dp-theme-option @(_theme == "obsidian" ? "selected" : "")" style="background:#0b0e11;color:#f3f5f7;"
+                     @onclick="@(() => SelectThemeAsync("obsidian"))">
+                    <div class="d-flex justify-space-between align-center mb-3">
+                        <strong style="font-family:'Space Grotesk';">Warm Obsidian</strong>
+                        <span style="width:12px;height:12px;border-radius:50%;background:#14b8a6;"></span>
+                    </div>
+                    <div style="height:36px;border-radius:8px;background:#181f27;border:1px solid rgba(255,255,255,0.1);display:flex;align-items:center;padding:0 10px;gap:6px;">
+                        <span style="width:24px;height:8px;border-radius:4px;background:#14b8a6;"></span>
+                        <span style="width:18px;height:8px;border-radius:4px;background:#eea33b;"></span>
+                    </div>
+                    <div style="font-size:12px;opacity:0.75;margin-top:8px;">Minimal dark charcoal + Dayro teal &amp; amber.</div>
+                </div>
+            </MudItem>
+
+            <MudItem xs="12" sm="4">
+                <div class="dp-theme-option @(_theme == "daylight" ? "selected" : "")" style="background:#f7f8f5;color:#102a20;"
+                     @onclick="@(() => SelectThemeAsync("daylight"))">
+                    <div class="d-flex justify-space-between align-center mb-3">
+                        <strong style="font-family:'Space Grotesk';">Daylight Crisp</strong>
+                        <span style="width:12px;height:12px;border-radius:50%;background:#123929;"></span>
+                    </div>
+                    <div style="height:36px;border-radius:8px;background:#ffffff;border:1px solid rgba(18,57,41,0.14);display:flex;align-items:center;padding:0 10px;gap:6px;">
+                        <span style="width:24px;height:8px;border-radius:4px;background:#123929;"></span>
+                        <span style="width:18px;height:8px;border-radius:4px;background:#eea33b;"></span>
+                    </div>
+                    <div style="font-size:12px;opacity:0.75;margin-top:8px;">Warm alabaster &amp; Dayro pine green daylight mode.</div>
+                </div>
+            </MudItem>
+
+            <MudItem xs="12" sm="4">
+                <div class="dp-theme-option @(_theme == "teal" ? "selected" : "")" style="background:linear-gradient(125deg,#051015,#0c2e38);color:#ecfeff;"
+                     @onclick="@(() => SelectThemeAsync("teal"))">
+                    <div class="d-flex justify-space-between align-center mb-3">
+                        <strong style="font-family:'Space Grotesk';">Neo-Dark Teal</strong>
+                        <span style="width:12px;height:12px;border-radius:50%;background:#2dd4bf;"></span>
+                    </div>
+                    <div style="height:36px;border-radius:8px;background:rgba(16,43,54,0.9);border:1px solid rgba(45,212,191,0.28);display:flex;align-items:center;padding:0 10px;gap:6px;">
+                        <span style="width:24px;height:8px;border-radius:4px;background:#2dd4bf;"></span>
+                        <span style="width:18px;height:8px;border-radius:4px;background:#f5aa3c;"></span>
+                    </div>
+                    <div style="font-size:12px;opacity:0.75;margin-top:8px;">Midnight pine-teal grid with luminous cyan glow.</div>
+                </div>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    <MudGrid Spacing="4">
+        <MudItem xs="12" md="6">
+            <MudPaper Class="dp-card pa-6 mb-4" Elevation="0">
+                <div class="dp-eyebrow mb-2">SECURITY · CHANGE PASSWORD</div>
+                <MudTextField @bind-Value="_curPwd" Label="Current Password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
+                <MudTextField @bind-Value="_newPwd" Label="New Password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
+                <MudTextField @bind-Value="_confirmPwd" Label="Confirm New Password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" />
+                <MudButton Class="dp-btn-primary" OnClick="ChangePasswordAsync">Update Password</MudButton>
+            </MudPaper>
+
+            @if (_quota is not null)
+            {
+                <MudPaper Class="dp-card pa-6" Elevation="0">
+                    <div class="dp-eyebrow mb-2">WORKSPACE LIMITS</div>
+                    <p class="dp-subtext mb-3">
+                        Groups Created: <strong>@_quota.CreatedCount / @_quota.MaxCreated</strong><br />
+                        Groups Joined: <strong>@_quota.JoinedCount / @_quota.MaxJoined</strong>
+                    </p>
+                    <MudButton Class="dp-btn-ghost" Href="/groups">Manage Task Groups &rarr;</MudButton>
+                </MudPaper>
+            }
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            @if (_actor is not null)
+            {
+                <MudPaper Class="dp-card pa-6 mb-4" Elevation="0">
+                    <div class="dp-eyebrow mb-1">EXTERNAL AGENTS · @_actor.TaskGroupName</div>
+                    <MudText Typo="Typo.h6" Style="font-family:'Space Grotesk';" Class="mb-3">Personal Access Tokens</MudText>
+                    @if (_createdPat is not null)
+                    {
+                        <MudAlert Severity="Severity.Success" Class="mb-3">
+                            <strong>Copy now (shown once):</strong><br /><code>@_createdPat.PlaintextToken</code>
+                        </MudAlert>
+                    }
+                    <div class="d-flex gap-2 mb-3">
+                        <MudTextField @bind-Value="_patName" Placeholder="Token name" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
+                        <MudButton Class="dp-btn-primary" OnClick="CreatePatAsync">Create</MudButton>
+                    </div>
+                    @foreach (var t in _tokens)
+                    {
+                        <div class="d-flex justify-space-between align-center py-2" style="border-bottom:1px solid var(--dp-border);">
+                            <div><strong>@t.Name</strong> <code>(@t.TokenPrefix...)</code> @(t.IsRevoked ? "· REVOKED" : "")</div>
+                            @if (!t.IsRevoked) { <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" OnClick="@(() => RevokePatAsync(t.Id))">Revoke</MudButton> }
+                        </div>
+                    }
+                </MudPaper>
+
+                @if (_actor.IsAdminOrOwner)
+                {
+                    <MudPaper Class="dp-card pa-6 mb-4" Elevation="0">
+                        <div class="dp-eyebrow mb-2">DISCORD WEBHOOKS · @_actor.TaskGroupName</div>
+                        <MudTextField @bind-Value="_whName" Label="Label" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
+                        <MudTextField @bind-Value="_whUrl" Label="Discord Webhook HTTPS URL" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
+                        <MudButton Class="dp-btn-ghost" OnClick="AddWebhookAsync">Add Webhook</MudButton>
+                        @foreach (var w in _webhooks)
+                        {
+                            <div class="d-flex justify-space-between align-center mt-2">
+                                <span>@w.Name</span>
+                                <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" OnClick="@(() => DeleteWebhookAsync(w.Id))">Remove</MudButton>
+                            </div>
+                        }
+                    </MudPaper>
+                }
+
+                @if (_actor.IsOwner)
+                {
+                    <MudPaper Class="dp-card pa-6" Elevation="0">
+                        <div class="dp-eyebrow mb-2">OWNER BACKUP · DATA PORTABILITY</div>
+                        <MudButton Class="dp-btn-ghost" StartIcon="@Icons.Material.Outlined.Download" Href="/api/group/export-backup.json" Target="_blank">
+                            Export Group JSON Backup
+                        </MudButton>
+                    </MudPaper>
+                }
+            }
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private AccountContext? _account;
+    private GroupActorContext? _actor;
+    private GroupQuotaStatusDto? _quota;
+    private string _theme = "obsidian";
+    private string _curPwd = string.Empty, _newPwd = string.Empty, _confirmPwd = string.Empty;
+
+    private IReadOnlyList<PatSummaryDto> _tokens = [];
+    private CreatedPatDto? _createdPat;
+    private string _patName = string.Empty;
+
+    private IReadOnlyList<GroupWebhook> _webhooks = [];
+    private string _whName = string.Empty, _whUrl = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _account = await Session.GetAccountAsync(forceRefresh: true);
+        if (_account is null) return;
+        _theme = _account.PreferredTheme;
+        _quota = await GroupService.GetQuotaStatusAsync(_account.UserId);
+        _actor = await Session.GetActiveGroupActorAsync(forceRefresh: true);
+        if (_actor is not null)
+        {
+            _tokens = await PatService.GetOwnTokensAsync(_actor);
+            _webhooks = await NotificationService.GetWebhooksAsync(_actor);
+        }
+    }
+
+    private async Task SelectThemeAsync(string theme)
+    {
+        _theme = theme;
+        await Session.SetThemeAsync(theme);
+        Snackbar.Add($"Theme switched to {theme}.", Severity.Success);
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        if (_account is null) return;
+        if (_newPwd != _confirmPwd) { Snackbar.Add("Passwords do not match.", Severity.Warning); return; }
+        var res = await AccountService.ChangePasswordAsync(_account.UserId, _curPwd, _newPwd);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        _curPwd = _newPwd = _confirmPwd = string.Empty;
+        Snackbar.Add("Password updated!", Severity.Success);
+    }
+
+    private async Task CreatePatAsync()
+    {
+        if (_actor is null || string.IsNullOrWhiteSpace(_patName)) return;
+        var res = await PatService.CreateTokenAsync(_actor, _patName, "tasks:read,workload:read,memory:read", 90);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        _createdPat = res.Data;
+        _patName = string.Empty;
+        _tokens = await PatService.GetOwnTokensAsync(_actor);
+    }
+
+    private async Task RevokePatAsync(Guid id)
+    {
+        if (_actor is null) return;
+        await PatService.RevokeTokenAsync(_actor, id);
+        _tokens = await PatService.GetOwnTokensAsync(_actor);
+    }
+
+    private async Task AddWebhookAsync()
+    {
+        if (_actor is null) return;
+        var res = await NotificationService.AddWebhookAsync(_actor, _whName, _whUrl);
+        if (!res.IsSuccess) { Snackbar.Add(res.ErrorMessage ?? "Error", Severity.Error); return; }
+        _whName = _whUrl = string.Empty;
+        _webhooks = await NotificationService.GetWebhooksAsync(_actor);
+    }
+
+    private async Task DeleteWebhookAsync(Guid id)
+    {
+        if (_actor is null) return;
+        await NotificationService.DeleteWebhookAsync(_actor, id);
+        _webhooks = await NotificationService.GetWebhooksAsync(_actor);
+    }
+}
